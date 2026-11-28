@@ -13,7 +13,6 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder'
 import { codeMirror } from '@milkdown/crepe/feature/code-mirror'
 import { table } from '@milkdown/crepe/feature/table'
 import { languages } from '@codemirror/language-data'
-import { defaultsDeep } from 'lodash-es'
 import * as core from '@milkdown/kit/core'
 import { createTimer } from '@milkdown/kit/ctx'
 import { InputRule } from '@milkdown/kit/prose/inputrules'
@@ -403,9 +402,8 @@ onMounted(async () => {
         searchPlaceholder: '代码语言',
         noResultText: '无匹配语言',
         theme: writingCodeTheme,
-        // Crepe 7.22.3 merges languages by index. Keep that merge here.
-        // The feature modules supply the same default code and table icons.
-        languages: defaultsDeep({ languages: [mermaidCodeLanguage] }, { languages }).languages,
+        // Crepe 7.22.3 merges by index: Mermaid replaces the first language and inherits its file extensions.
+        languages: [Object.assign(mermaidCodeLanguage, { extensions: languages[0].extensions }), ...languages.slice(1)],
       })
       .addFeature(table)
     // YAML owns the transition into a new body paragraph. Focus/selection alone
