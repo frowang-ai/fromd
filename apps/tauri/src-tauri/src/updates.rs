@@ -236,26 +236,28 @@ fn handoff(checkpoint: impl FnOnce() -> Result<(), String>, spawn: impl FnOnce()
     checkpoint()?; spawn()?; confirmed(); Ok(())
 }
 #[tauri::command]
-pub fn install_update(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+pub async fn install_update(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
     main_window(&window)?;
     if !cfg!(windows) { return Err("此平台不支持应用内覆盖安装。".into()); }
-    let updates = app.state::<UpdateState>();
-    let mut session = updates.0.try_lock().map_err(|_| "更新任务正在进行。")?;
-    let prepared = session.prepared.as_ref().ok_or("安装包尚未下载校验，请重试更新。")?;
-    verify(&prepared.path, &prepared.hash)?;
-    let state = app.state::<super::AppState>();
-    let store = super::lock(&state)?;
-    let mut close = state.close.lock().map_err(|_| "关闭状态不可用。")?;
-    handoff(|| store.checkpoint().map_err(|e| e.to_string()), || {
-        // No shell, no renderer arguments, no arbitrary path. /P uses NSIS passive upgrade.
-        std::process::Command::new(&prepared.path).arg("/P").spawn()
-            .map(|_| ()).map_err(|e| format!("无法启动更新安装程序，文稿仍保留在当前窗口：{e}"))
-    }, || { close.apply(super::CloseEvent::UpdateLaunched); })?;
-    // The installer needs these files after this process exits. Failed attempts are cleaned by TempDir.
-    if let Some(prepared) = session.prepared.take() { let _ = prepared.directory.keep(); }
-    drop(close); drop(store); drop(session);
-    app.exit(0);
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let updates = app.state::<UpdateState>();
+        let mut session = updates.0.try_lock().map_err(|_| "更新任务正在进行。")?;
+        let prepared = session.prepared.as_ref().ok_or("安装包尚未下载校验，请重试更新。")?;
+        verify(&prepared.path, &prepared.hash)?;
+        let state = app.state::<super::AppState>();
+        let store = super::lock(&state)?;
+        let mut close = state.close.lock().map_err(|_| "关闭状态不可用。")?;
+        handoff(|| store.checkpoint().map_err(|e| e.to_string()), || {
+            // No shell, no renderer arguments, no arbitrary path. /P uses NSIS passive upgrade.
+            std::process::Command::new(&prepared.path).arg("/P").spawn()
+                .map(|_| ()).map_err(|e| format!("无法启动更新安装程序，文稿仍保留在当前窗口：{e}"))
+        }, || { close.apply(super::CloseEvent::UpdateLaunched); })?;
+        // The installer needs these files after this process exits. Failed attempts are cleaned by TempDir.
+        if let Some(prepared) = session.prepared.take() { let _ = prepared.directory.keep(); }
+        drop(close); drop(store); drop(session);
+        app.exit(0);
+        Ok(())
+    }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn open_update_page(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {

@@ -36,9 +36,23 @@ fn lock<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Store>, Str
         .lock()
         .map_err(|_| "文档服务已停止，请保留当前内容。".into())
 }
+// Keep SQLite work on the blocking pool. The coordinator still awaits every
+// persistence acknowledgement before advancing its document operation.
+async fn with_store<T: Send + 'static>(
+    app: tauri::AppHandle,
+    operation: impl FnOnce(&mut Store) -> Result<T, frowd_documents::StoreError> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut store = lock(&state)?;
+        operation(&mut store).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 #[tauri::command]
-fn list_metadata(state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.snapshot().map_err(|e| e.to_string())
+async fn list_metadata(app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, |store| store.snapshot()).await
 }
 #[tauri::command]
 async fn search_documents(
@@ -57,103 +71,79 @@ async fn search_documents(
 }
 #[tauri::command]
 async fn read_document(id: String, app: tauri::AppHandle) -> Result<Document, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let result = lock(&state)?.read(&id).map_err(|e| e.to_string());
-        result
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    with_store(app, move |store| store.read(&id)).await
 }
 #[tauri::command]
-fn create_document(
+async fn create_document(
     markdown: Option<String>,
     title: Option<String>,
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
-    lock(&state)?
-        .create(
-            markdown.as_deref().unwrap_or(""),
-            title.as_deref().unwrap_or("未命名笔记"),
-        )
-        .map_err(|e| e.to_string())
+    with_store(app, move |store| store.create(
+        markdown.as_deref().unwrap_or(""),
+        title.as_deref().unwrap_or("未命名笔记"),
+    )).await
 }
 #[tauri::command]
-fn update_document(
+async fn update_document(
     id: String,
     markdown: String,
     revision: i64,
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
-    lock(&state)?
-        .update(&id, &markdown, revision)
-        .map_err(|e| e.to_string())
+    with_store(app, move |store| store.update(&id, &markdown, revision)).await
 }
 #[tauri::command]
-fn rename_document(
-    id: String,
-    title: String,
-    state: State<'_, AppState>,
-) -> Result<Snapshot, String> {
-    lock(&state)?.rename(&id, &title).map_err(|e| e.to_string())
+async fn rename_document(id: String, title: String, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, move |store| store.rename(&id, &title)).await
 }
 #[tauri::command]
-fn set_view_state(
-    id: String,
-    view_state: Value,
-    state: State<'_, AppState>,
-) -> Result<Snapshot, String> {
-    lock(&state)?
-        .set_view(&id, view_state)
-        .map_err(|e| e.to_string())
+async fn set_view_state(id: String, view_state: Value, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, move |store| store.set_view(&id, view_state)).await
 }
 #[tauri::command]
-fn activate_document(id: String, state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.activate(&id).map_err(|e| e.to_string())
+async fn activate_document(id: String, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, move |store| store.activate(&id)).await
 }
 #[tauri::command]
-fn shelve_document(id: String, state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.shelve(&id).map_err(|e| e.to_string())
+async fn shelve_document(id: String, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, move |store| store.shelve(&id)).await
 }
 #[tauri::command]
-fn expand_all(state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.expand_all().map_err(|e| e.to_string())
+async fn expand_all(app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, |store| store.expand_all()).await
 }
 #[tauri::command]
-fn shelve_others(id: String, state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.shelve_others(&id).map_err(|e| e.to_string())
+async fn shelve_others(id: String, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, move |store| store.shelve_others(&id)).await
 }
 #[tauri::command]
-fn shelve_all(state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.shelve_all().map_err(|e| e.to_string())
+async fn shelve_all(app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, |store| store.shelve_all()).await
 }
 #[tauri::command]
-fn remove_document(
+async fn remove_document(
     id: String,
     decision: String,
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
-    lock(&state)?
-        .remove(&id, &decision)
-        .map_err(|e| e.to_string())
+    with_store(app, move |store| store.remove(&id, &decision)).await
 }
 #[tauri::command]
-fn undo_remove(state: State<'_, AppState>) -> Result<Snapshot, String> {
-    lock(&state)?.undo_remove().map_err(|e| e.to_string())
+async fn undo_remove(app: tauri::AppHandle) -> Result<Snapshot, String> {
+    with_store(app, |store| store.undo_remove()).await
 }
 #[tauri::command]
-fn reorder_documents(
+async fn reorder_documents(
     ids: Vec<String>,
     layout_revision: i64,
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
-    lock(&state)?
-        .reorder_visible(&ids, layout_revision)
-        .map_err(|e| e.to_string())
+    with_store(app, move |store| store.reorder_visible(&ids, layout_revision)).await
 }
 #[tauri::command]
-fn checkpoint(state: State<'_, AppState>) -> Result<(), String> {
-    lock(&state)?.checkpoint().map_err(|e| e.to_string())
+async fn checkpoint(app: tauri::AppHandle) -> Result<(), String> {
+    with_store(app, |store| store.checkpoint()).await
 }
 
 #[derive(Serialize)]
@@ -249,23 +239,23 @@ async fn save_document(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn open_document_link(
-    id: String,
-    href: String,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    if resource_host::reveal_managed(&app, &state, &id, &href)? {
-        return Ok(());
-    }
-    let doc = lock(&state)?
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .documents
-        .into_iter()
-        .find(|d| d.id == id)
-        .ok_or_else(|| "页面已经移除。".to_owned())?;
-    document_links::open(&app, &href, doc.path.as_deref())
+async fn open_document_link(id: String, href: String, app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if resource_host::reveal_managed(&app, &state, &id, &href)? {
+            return Ok(());
+        }
+        let doc = lock(&state)?
+            .snapshot()
+            .map_err(|e| e.to_string())?
+            .documents
+            .into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| "页面已经移除。".to_owned())?;
+        document_links::open(&app, &href, doc.path.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 fn transition_close(state: &AppState, event: CloseEvent) -> Result<CloseAction, String> {
     state.close.lock().map(|mut state| state.apply(event))
