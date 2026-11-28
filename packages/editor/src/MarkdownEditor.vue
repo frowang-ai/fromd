@@ -65,6 +65,7 @@ let activeSession = null, sessionResolver = null, allPlugins, switching = false,
 let resolveReady, links
 let copiedAssets
 const imageViews = new Set()
+let serializedMarkdown = null
 const initialized = new Promise(resolve => { resolveReady = resolve })
 watch(() => props.spellcheck, value => { if (created) view()?.dom.setAttribute('spellcheck', String(value)) })
 const view = () => editor?.editor.action(ctx => ctx.get(core.editorViewCtx))
@@ -117,10 +118,18 @@ function clipboardAssetOrigin(event) {
 }
 
 function serializePreservingOriginal(doc, baseline = initialDoc, normalized = initialSerialized, raw = original) {
-  if (doc.eq(baseline)) return raw
-  const text = editor.editor.ctx.get(core.serializerCtx)(doc)
-  // Derived heading/list attributes can change without a Markdown edit.
-  return text === normalized ? raw : text
+  if (serializedMarkdown?.doc === doc && serializedMarkdown.baseline === baseline &&
+      serializedMarkdown.normalized === normalized && serializedMarkdown.raw === raw) {
+    return serializedMarkdown.markdown
+  }
+  let markdown = raw
+  if (!doc.eq(baseline)) {
+    const text = editor.editor.ctx.get(core.serializerCtx)(doc)
+    // Derived heading/list attributes can change without a Markdown edit.
+    if (text !== normalized) markdown = text
+  }
+  serializedMarkdown = { doc, baseline, normalized, raw, markdown }
+  return markdown
 }
 function getMarkdown() { return created ? serializePreservingOriginal(view().state.doc) : original }
 function parseSourceSyntax(markdown) { return editor.editor.ctx.get(core.remarkCtx).parse(markdown) }
@@ -185,6 +194,7 @@ function focusSessionView() {
 }
 function clearSession() {
   if (!created) return
+  serializedMarkdown = null
   switching = true; clearTimeout(updateTimer); activeSession = null; rememberedViews = null; restoredViews = []; sessionResolver = null
   try { setState(EditorState.create({ schema: view().state.schema, plugins: allPlugins })); original = ''; initialDoc = view().state.doc; initialSerialized = editor.getMarkdown() }
   finally { switching = false }

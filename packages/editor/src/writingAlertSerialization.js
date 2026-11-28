@@ -3,6 +3,7 @@ import {alertKind} from './markdown/extensions.js'
 // Restore only a blockquote's first unmarked text marker, using AST source
 // positions. A global replacement would corrupt code, body text and marked labels.
 export function serializeAlertMarkers(markdown, parseMarkdown) {
+ if(!markdown.includes('[!'))return markdown
  const edits=[]
  function visit(node){
   if(node.type==='blockquote'){

@@ -158,6 +158,7 @@ export function normalizeNotePastedMath(html, remark, document) {
 }
 
 export function serializeNoteNestedMath(markdown, remark) {
+  if (!markdown.includes('$$')) return markdown
   const replacements = []
   function visit(node, parent) {
     // The shared reader consumes raw multi-line block math before quote/list

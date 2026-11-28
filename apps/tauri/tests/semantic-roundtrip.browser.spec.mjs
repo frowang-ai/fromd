@@ -170,6 +170,40 @@ test('plain Alert survives unrelated edit, save, reload and PDF with canonical m
  await expect(page.locator('.writing-alert[data-alert="NOTE"]')).toHaveCount(1)
  expect((await printInfo(page,saved)).alerts).toEqual(['NOTE'])
 })
+
+test('repeated captures preserve raw source and edited nested math across tabs and reload', async ({page}) => {
+ const header = '---\nname: synthetic\n---\n\n'
+ const original = header + '> [!NOTE]\n> notice\n\n> $$\n> q^2\n> $$\n\n3. numbered item\n\nTail'
+ await boot(page, original)
+ const tail = page.locator('.ProseMirror > p').filter({hasText:'Tail'})
+ const second = page.locator('.tab-title').filter({hasText:'公式推导'})
+ const first = page.locator('.tab-title').filter({hasText:'方案讨论'})
+ await tail.click()
+ await page.keyboard.press('End')
+ expect(await capture(page)).toBe(original)
+ expect(await capture(page)).toBe(original)
+ await page.keyboard.insertText(' edited')
+ const edited = await capture(page)
+ expect(edited.startsWith(header)).toBe(true)
+ expect(edited).toContain('> [!NOTE]')
+ expect(edited).toContain('> $q^2$')
+ expect(edited).toContain('Tail edited')
+ await second.click()
+ await expect(page.locator('.ProseMirror h1')).toHaveText('第二篇')
+ expect(await capture(page)).toBe('# 第二篇\n\n数学 $x^2$ 与代码。')
+ await first.click()
+ await expect(tail).toHaveText('Tail edited')
+ expect(await capture(page)).toBe(edited)
+ expect(await saveReload(page)).toBe(edited)
+ await expect(page.locator('.writing-alert[data-alert="NOTE"]')).toHaveCount(1)
+ await expect(page.locator('.ProseMirror blockquote .katex annotation')).toHaveText('q^2')
+ const pdfMath = await page.evaluate(async ({pdfModule, markdown}) => {
+  const {buildPdfDocument} = await import(pdfModule)
+  const html = await buildPdfDocument({markdown})
+  return new DOMParser().parseFromString(html, 'text/html').querySelector('blockquote .katex .katex-html')?.textContent
+ }, {pdfModule, markdown: edited})
+ expect(pdfMath).toBe('q2')
+})
 test('formatting NOTE removes Alert semantics consistently from body and PDF',async({page})=>{
  await boot(page,'> [!NOTE]\n> text\n\n末段')
  await page.locator('blockquote p').evaluate(el=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const text=walker.nextNode();const range=document.createRange();range.setStart(text,2);range.setEnd(text,6);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);el.closest('.ProseMirror').focus()})
