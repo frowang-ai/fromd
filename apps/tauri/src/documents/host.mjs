@@ -1,7 +1,6 @@
 import {resourcePacket,relativeImage} from './resources.mjs';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { preparePdfDocument } from './pdf.mjs';
 import { claimDroppedFiles } from './dropClaim.mjs';
 import { closeWindow } from '../window.mjs';
 
@@ -44,6 +43,7 @@ export const documentsApi = {
   claimDropped: files => claimDroppedFiles(files, testHost ? { invoke: call, webview: null } : { invoke }),
   save: (id, saveAs = false) => call('save_document', { id, saveAs }),
   exportPdf: async (snapshot, preferences) => {
+    const { preparePdfDocument } = await import('./pdf.mjs');
     const html = await preparePdfDocument(snapshot, (id, revision, references) => call('pdf_images', { id, revision, references }), preferences);
     return call('export_pdf', { id: snapshot.id, revision: snapshot.revision, html });
   },

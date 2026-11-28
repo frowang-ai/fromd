@@ -7,7 +7,13 @@
 </template>
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Crepe } from '@milkdown/crepe'
+import { CrepeBuilder } from '@milkdown/crepe/builder'
+import { cursor } from '@milkdown/crepe/feature/cursor'
+import { placeholder } from '@milkdown/crepe/feature/placeholder'
+import { codeMirror } from '@milkdown/crepe/feature/code-mirror'
+import { table } from '@milkdown/crepe/feature/table'
+import { languages } from '@codemirror/language-data'
+import { defaultsDeep } from 'lodash-es'
 import * as core from '@milkdown/kit/core'
 import { createTimer } from '@milkdown/kit/ctx'
 import { InputRule } from '@milkdown/kit/prose/inputrules'
@@ -389,19 +395,19 @@ function placeEndBlank(plan){
 defineExpose({ parseSourceSyntax, revealHeading,prepareEndBlank,placeEndBlank,findMatch, replaceFind, prepareFileImport, resourceMarkdownReferences, prepareResourcePaste, commitResourcePaste, insertResources, resourceDropPosition, resourceDropState, setEditable, revealMarkdown, focus, formatFromMenu, getMarkdown, replaceMarkdown, whenReady, captureSession, canRestoreSession, activateSession, clearSession, rememberView, selection, settleComposition, restoreSessionView, focusSessionView, refreshImages })
 onMounted(async () => {
   try {
-    editor = new Crepe({
-      root: root.value, defaultValue: original,
-      features: {
-        [Crepe.Feature.BlockEdit]: false, [Crepe.Feature.Toolbar]: false,
-        [Crepe.Feature.TopBar]: false, [Crepe.Feature.AI]: false,
-        [Crepe.Feature.ImageBlock]: false, [Crepe.Feature.Latex]: false,
-        [Crepe.Feature.ListItem]: false, [Crepe.Feature.LinkTooltip]: false,
-      },
-      featureConfigs: {
-        [Crepe.Feature.Placeholder]: { text: '从这里开始写…', mode: 'doc' },
-        [Crepe.Feature.CodeMirror]: { copyText: '复制', searchPlaceholder: '代码语言', noResultText: '无匹配语言', theme: writingCodeTheme, languages: [mermaidCodeLanguage] },
-      },
-    })
+    editor = new CrepeBuilder({ root: root.value, defaultValue: original })
+      .addFeature(cursor)
+      .addFeature(placeholder, { text: '从这里开始写…', mode: 'doc' })
+      .addFeature(codeMirror, {
+        copyText: '复制',
+        searchPlaceholder: '代码语言',
+        noResultText: '无匹配语言',
+        theme: writingCodeTheme,
+        // Crepe 7.22.3 merges languages by index. Keep that merge here.
+        // The feature modules supply the same default code and table icons.
+        languages: defaultsDeep({ languages: [mermaidCodeLanguage] }, { languages }).languages,
+      })
+      .addFeature(table)
     // YAML owns the transition into a new body paragraph. Focus/selection alone
     // must not append a paragraph to a metadata-only document.
     editor.editor.config(ctx => ctx.update(trailingConfig.key, previous => ({
