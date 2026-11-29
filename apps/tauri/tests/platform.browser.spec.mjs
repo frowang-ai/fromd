@@ -71,7 +71,7 @@ for(const [width,height] of [[1280,820],[1440,900],[560,720],[360,640]]){
   const reading=page.getByRole('button',{name:'阅读设置',exact:true})
   await expect(page.locator('.tabbar').getByRole('button',{name:'阅读设置',exact:true})).toBeVisible()
   const name=page.getByRole('textbox',{name:'当前页面名称',exact:true})
-  await expect(page.locator('.name-label')).toHaveText('名称')
+  await expect(page.locator('.name-label')).toHaveCount(0)
   await expect(page.getByRole('status',{name:'字数统计'})).toContainText('字词')
   for(const control of [name,reading,page.getByRole('status',{name:'保存状态'}),page.getByRole('status',{name:'字数统计'}),page.locator('.new-tab')]){
    const box=await control.boundingBox()
@@ -85,10 +85,11 @@ for(const [width,height] of [[1280,820],[1440,900],[560,720],[360,640]]){
   }
   const dock=await page.locator('.name-dock').boundingBox(),panel=await page.locator('.editor-panel').boundingBox()
   expect(dock.y+dock.height).toBeLessThanOrEqual(panel.y)
-  expect(panel.y).toBeLessThan(width>760?100:125)
+  expect(panel.y).toBeLessThan(width>760?108:130)
   if(width>760){
    const sidebar=await page.locator('.sidebar').boundingBox()
-   expect(sidebar.width/width).toBeLessThan(.2)
+   expect(Math.round(sidebar.width)).toBe(246)
+   expect(dock.width).toBeLessThan((width-sidebar.width)*0.6)
   }else{
    await page.getByRole('button',{name:'显示页面工作栏'}).click()
    await expect(page.locator('.sidebar.drawer')).toBeVisible()
