@@ -3,7 +3,7 @@ import { Mark } from '@milkdown/kit/prose/model'
 import { closeHistory } from '@milkdown/kit/prose/history'
 
 const pairs = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'" }
-const wrapKeys = new Set(['$', '*', '_', '`', '~', ...Object.keys(pairs)])
+const markdownKeys = new Set(['*', '_', '`', '~'])
 // These marks can enclose inline math in both our serializer and parser. Code
 // and kbd are literal contexts; unknown marks must not silently lose semantics.
 const mathMarks = new Set(['emphasis', 'strong', 'strike_through', 'link', 'note_sub', 'note_sup', 'writing_u', 'writing_mark'])
@@ -12,8 +12,12 @@ const change = tr => ({ handled: true, tr })
 
 // Three outcomes: ordinary input, protected refusal (no transaction), or one
 // undoable transform. Refusing unsafe wrapping must never delete the selection.
-export function planSelectionWrap(state, key, { autoPairBrackets = true, autoPairMarkdown = true, autoPairMath = true } = {}) {
-  if (!wrapKeys.has(key) || key === '$' && !autoPairMath || Object.keys(pairs).includes(key) && !autoPairBrackets || ['*', '_', '`', '~'].includes(key) && !autoPairMarkdown) return pass
+export function planSelectionWrap(state, key, options = {}) {
+  const preference = Object.hasOwn(pairs, key) ? 'autoPairBrackets'
+    : markdownKeys.has(key) ? 'autoPairMarkdown' : key === '$' ? 'autoPairMath' : null
+  if (!preference) return pass
+  const enabled = options[preference]
+  if ((typeof enabled === 'function' ? enabled() : enabled) === false) return pass
   const { selection, schema, doc } = state
   if (!(selection instanceof TextSelection) || selection.empty) return pass
   const { from, to, $from, $to } = selection
@@ -93,8 +97,7 @@ export function installWritingSelectionWrap(view, isComposing = () => false, opt
   view.setProps({ handleKeyDown(editor, event) {
     if (!event.isComposing && !editor.composing && !isComposing() && editor.editable
       && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const currentOptions = Object.fromEntries(Object.entries(options).map(([key, value]) => [key, typeof value === 'function' ? value() : value]))
-      const { handled, tr } = planSelectionWrap(editor.state, event.key, currentOptions)
+      const { handled, tr } = planSelectionWrap(editor.state, event.key, options)
       if (handled) {
         event.preventDefault()
         if (tr?.docChanged) {

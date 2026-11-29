@@ -62,6 +62,7 @@ let clipboard, editor, initialDoc, initialSerialized, original = props.modelValu
 let activeSession = null, sessionResolver = null, allPlugins, switching = false, updateTimer, rememberedViews = null, restoredViews = []
 let resolveReady, disposeLinks
 let copiedAssets
+const remoteImageViews = new Set()
 const initialized = new Promise(resolve => { resolveReady = resolve })
 watch(() => props.spellcheck, value => { if (created) view()?.dom.setAttribute('spellcheck', String(value)) })
 const view = () => editor?.editor.action(ctx => ctx.get(core.editorViewCtx))
@@ -75,6 +76,23 @@ function imageAttributes(source, attrs) {
   if (resolver && remoteImageUrl(src)) attrs.referrerpolicy = 'no-referrer'
   return { ...attrs, src }
 }
+function remoteImageView(dom, image, source, alt) {
+  const refresh = () => {
+    const attrs = imageAttributes(source, { alt })
+    image.setAttribute('alt', attrs.alt ?? '')
+    if (attrs.src) {
+      if (attrs.referrerpolicy) image.setAttribute('referrerpolicy', attrs.referrerpolicy)
+      image.setAttribute('src', attrs.src)
+    } else image.removeAttribute('src')
+  }
+  remoteImageViews.add(refresh)
+  return {
+    dom,
+    ignoreMutation: mutation => mutation.type !== 'selection',
+    destroy: () => remoteImageViews.delete(refresh),
+  }
+}
+function refreshImages() { for (const refresh of remoteImageViews) refresh() }
 
 function rawImage(value, doc) {
   const html = value.trim()
@@ -363,7 +381,7 @@ function placeEndBlank(plan){
  if(!created||disposed||switching||!activeSession||plan?.owner?.id!==activeSession.id||plan.owner.generation!==activeSession.generation)return false
  return placeEndBlankAtPoint(view(),plan)
 }
-defineExpose({ parseSourceSyntax, revealHeading,prepareEndBlank,placeEndBlank,findMatch, replaceFind, prepareFileImport, resourceMarkdownReferences, prepareResourcePaste, commitResourcePaste, insertResources, resourceDropPosition, resourceDropState, setEditable, revealMarkdown, focus, formatFromMenu, getMarkdown, replaceMarkdown, whenReady, captureSession, canRestoreSession, activateSession, clearSession, rememberView, selection, settleComposition, restoreSessionView, focusSessionView })
+defineExpose({ parseSourceSyntax, revealHeading,prepareEndBlank,placeEndBlank,findMatch, replaceFind, prepareFileImport, resourceMarkdownReferences, prepareResourcePaste, commitResourcePaste, insertResources, resourceDropPosition, resourceDropState, setEditable, revealMarkdown, focus, formatFromMenu, getMarkdown, replaceMarkdown, whenReady, captureSession, canRestoreSession, activateSession, clearSession, rememberView, selection, settleComposition, restoreSessionView, focusSessionView, refreshImages })
 onMounted(async () => {
   try {
     editor = new Crepe({
@@ -402,13 +420,18 @@ onMounted(async () => {
         return [dom[0], imageAttributes(originalSrc, attrs)]
       } }
     }))
-    if (props.resourceImport) editor.editor.use(utils.$view(htmlSchema.node, () => (node, view) => {
+    if (props.resourceImport) editor.editor.use(utils.$view(imageSchema.node, () => (node, view) => {
+      const { dom } = DOMSerializer.renderSpec(view.dom.ownerDocument, node.type.spec.toDOM(node))
+      const { src, alt } = node.attrs
+      return remoteImageUrl(src) ? remoteImageView(dom, dom, src, alt) : { dom }
+    })).use(utils.$view(htmlSchema.node, () => (node, view) => {
       const doc = view.dom.ownerDocument
       const spec = node.type.spec.toDOM(node)
       const image = rawImage(node.attrs.value, doc)
       if (!image) return DOMSerializer.renderSpec(doc, spec)
       const { src, ...attrs } = image
-      return DOMSerializer.renderSpec(doc, [spec[0], spec[1], ['img', imageAttributes(src, attrs)]])
+      const result = DOMSerializer.renderSpec(doc, [spec[0], spec[1], ['img', imageAttributes(src, attrs)]])
+      return remoteImageUrl(src) ? remoteImageView(result.dom, result.dom.querySelector('img'), src, attrs.alt) : result
     }))
     editor.editor.use(ctx => {
       const ready = createTimer('WritingMathReady')

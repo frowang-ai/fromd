@@ -275,6 +275,7 @@ test('YAML light/dark layout, body navigation and complete PDF stay literal and 
   await page.locator('.ProseMirror > p').click()
   for (const theme of ['light', 'dark']) {
     await page.keyboard.press('Control+,')
+    await page.getByRole('tab', { name: '外观', exact: true }).click()
     await page.getByRole('combobox', { name: '主题', exact: true }).selectOption(theme)
     await page.getByRole('button', { name: '关闭偏好设置', exact: true }).click()
     await expect(page.locator('.writing-frontmatter-block')).toHaveCSS('background-color', theme === 'light' ? 'rgb(247, 246, 243)' : 'rgb(38, 38, 40)')

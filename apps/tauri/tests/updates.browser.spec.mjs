@@ -14,6 +14,7 @@ for(const theme of ['light','dark'])test(`manual check latest status and close (
  await expect(notice(page)).toHaveCount(0)
  if(theme==='dark'){
   await page.keyboard.press('Control+,')
+  await page.getByRole('tab',{name:'外观',exact:true}).click()
   await page.getByLabel('主题').selectOption('dark')
   await page.getByRole('button',{name:'关闭偏好设置'}).click()
  }

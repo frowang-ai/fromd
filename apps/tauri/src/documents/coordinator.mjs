@@ -8,6 +8,7 @@ export class DocumentCoordinator {
     this.api = api; this.port = port; this.state = state; this.autosaveMs = autosaveMs; this.resourceTimeoutMs=resourceTimeoutMs;this.pickerTimeoutMs=pickerTimeoutMs;
     this.fileSyncMs = fileSyncMs;
     this.preferences = { autoSyncMarkdown: true, startupBehavior: 'restore', defaultUntitledName: '未命名笔记', ...preferences };
+    this.startupOpenPending = null;
     this.buffers = new Map(); this.saves = new Map(); this.names = new Map(); this.nameSaves = new Map();
     this.sessions = new Map(); this.timers = new Map(); this.tail = Promise.resolve(); this.generation = 0; this.disposed = false;
     Object.assign(state, { documents: [], activeId: null, markdown: '', busy: false, loaded: false, error: '', pageError: '', saveState: '草稿已暂存', syncingId: null, fileSyncErrors: {}, importReport: null, undoRemoval: null, removalSequence: 0, layoutRevision: 0 });
@@ -48,23 +49,22 @@ export class DocumentCoordinator {
     await this.port.ready();
     let snapshot = await this.api.list();
     // A cold start with native paths opens those files without adding a draft.
-    let createdStartupPage = false;
-    if (!snapshot.documents.length) {
-      const opening = await this.api.hasPendingOpen?.().catch(() => false);
-      if (!opening) snapshot = await this.api.create(this.preferences.defaultUntitledName);
-    } else {
-      const opening = await this.api.hasPendingOpen?.().catch(() => false);
-      createdStartupPage = !opening && this.preferences.startupBehavior === 'newPage';
+    const hasHistory = snapshot.documents.length > 0;
+    if (!hasHistory || this.preferences.startupBehavior === 'newPage') {
+      this.startupOpenPending = await this.api.hasPendingOpen?.().catch(() => null) ?? null;
+      if (!this.startupOpenPending) {
+        try { snapshot = await this.api.create(this.preferences.defaultUntitledName); }
+        catch (error) {
+          if (!hasHistory) throw error;
+          this.report(error);
+        }
+      }
     }
     this.metadata(snapshot, true);
     this.state.pageLoading = Boolean(snapshot.activeId);
     this.state.loaded = true;
     try { await this.loadActive(); }
     finally { this.state.pageLoading = false; }
-    if (createdStartupPage) {
-      this.metadata(await this.api.create(this.preferences.defaultUntitledName), true);
-      await this.loadActive();
-    }
   }
   async searchLive() {
     await this.port.waitComposition();
@@ -455,7 +455,13 @@ export class DocumentCoordinator {
       const decision = requiresDecision ? await ask(doc) : 'discard';
       if (decision === 'cancel') return;
       if (decision === 'save') {
-        const saved = await this.api.save(id, Boolean(doc.conflict));
+        let saved;
+        try { saved = await this.api.save(id, Boolean(doc.conflict)); }
+        catch (error) {
+          const snapshot = await this.api.list().catch(() => null);
+          if (snapshot) this.metadata(snapshot);
+          throw error;
+        }
         if (saved.cancelled) return;
         this.metadata(saved.snapshot);
       }

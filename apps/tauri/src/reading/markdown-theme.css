@@ -93,7 +93,7 @@
   .app-shell[data-theme] .writing-editor .milkdown > .ProseMirror {
     font-family: var(--md-font);
     font-size: var(--reading-font-size, 16px);
-    line-height: 1.8;
+    line-height: var(--reading-line-height, 1.8);
     color: var(--md-text);
     overflow-wrap: break-word;
   }
@@ -113,7 +113,7 @@
   .app-shell[data-theme] .writing-editor .ProseMirror h4 { font-size: 1.0625em; color: var(--md-h4); }
   .app-shell[data-theme] .writing-editor .ProseMirror h5 { font-size: 1em; color: var(--md-h5); }
   .app-shell[data-theme] .writing-editor .ProseMirror h6 { font-size: 1em; color: var(--md-h6); }
-  .app-shell[data-theme] .writing-editor .ProseMirror p { margin: .9em 0; padding: 0; line-height: 1.8; }
+  .app-shell[data-theme] .writing-editor .ProseMirror p { margin: .9em 0; padding: 0; line-height: var(--reading-line-height, 1.8); }
   /* PM inserts decorations before the first real block, including on focus. */
   .app-shell[data-theme] .writing-editor .ProseMirror > :nth-child(1 of :not(.ProseMirror-widget,.prosemirror-virtual-cursor)) { margin-top: 0; }
   .app-shell[data-theme] .writing-editor .ProseMirror :is(strong,em) { color: inherit; }
@@ -138,9 +138,9 @@
   .app-shell[data-theme] .writing-editor .ProseMirror :is(ul,ol) { margin: .9em 0; padding: 0; }
   .app-shell[data-theme] .writing-editor .milkdown-list-item-block { margin: .25em 0; }
   .app-shell[data-theme] .writing-editor .list-item { gap: .55em; }
-  .app-shell[data-theme] .writing-editor .list-item > .label-wrapper { height: 1.8em; color: var(--md-faint); font-variant-numeric: tabular-nums; }
-  .app-shell[data-theme] .writing-editor .list-item > .label-wrapper > .label { height: 1.8em; line-height: 1.8; }
-  .app-shell[data-theme] .writing-editor .list-item > .children > .content-dom > p { margin: 0; padding: 0; line-height: 1.8; }
+  .app-shell[data-theme] .writing-editor .list-item > .label-wrapper { height: calc(var(--reading-line-height, 1.8) * 1em); color: var(--md-faint); font-variant-numeric: tabular-nums; }
+  .app-shell[data-theme] .writing-editor .list-item > .label-wrapper > .label { height: 100%; line-height: var(--reading-line-height, 1.8); }
+  .app-shell[data-theme] .writing-editor .list-item > .children > .content-dom > p { margin: 0; padding: 0; }
   .app-shell[data-theme] .writing-editor .list-item > .children > .content-dom > p + p { margin-top: .4em; }
   .app-shell[data-theme] .writing-editor .list-item > .children > .content-dom > :is(ul,ol) { margin: .15em 0 0; }
   .app-shell[data-theme] .writing-editor .label:is(.checked,.unchecked)::before { border-color: var(--md-faint); border-radius: 4px; }
@@ -163,7 +163,8 @@
   .app-shell[data-theme] .writing-editor :is(.cm-cursor,.cm-dropCursor) { border-left-color: var(--md-link); }
   .app-shell[data-theme] .writing-editor :is(.cm-activeLine,.cm-activeLineGutter) { background: var(--md-active-line); }
   .app-shell[data-theme] .writing-editor .cm-selectionBackground { background: var(--md-selection); }
-  .app-shell[data-theme] .pm-port .markdown-source { font-size: var(--reading-font-size,16px); font-family: var(--md-mono); line-height: 1.8; color: var(--md-text); caret-color: var(--md-link); }
+  .app-shell[data-theme] .pm-port .markdown-source { font-size: var(--reading-font-size,16px); font-family: var(--md-mono); line-height: var(--reading-line-height, 1.8); tab-size: var(--editor-tab-size, 4); color: var(--md-text); caret-color: var(--md-link); }
+  .app-shell[data-theme] .cm-content { tab-size: var(--editor-tab-size, 4) !important; }
   .app-shell[data-theme] .writing-editor .writing-link-open { color: var(--md-link); border-color: var(--md-border); }
   .app-shell[data-theme] .writing-editor .writing-link-open:hover { background: var(--md-fill); }
   .app-shell[data-theme] .writing-editor :is(.writing-footnote-reference,.writing-footnote-definition dt) { color: var(--md-link); }

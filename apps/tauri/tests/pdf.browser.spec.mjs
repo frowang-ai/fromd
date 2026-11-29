@@ -207,6 +207,33 @@ test('shared PDF default keeps CSS A4/18mm while native layout has no second pag
   for (const html of Object.values(documents)) { expect(html).toContain('11pt/1.75');expect(html).toContain('中文正文'); }
 });
 
+test('PDF preferences keep body rules when hiding YAML and emit the chosen typography', async ({ page }) => {
+  const markdown = '---\ntitle: hidden\n---\n\n---\n\n中文正文\n\n---'
+  await page.addInitScript(installMockHost, { markdown })
+  await page.goto('/?testHost=1')
+  await expect(page.locator('.ProseMirror:visible')).toBeVisible()
+  await page.keyboard.press('Control+,')
+  await page.getByRole('tab', { name: '导出', exact: true }).click()
+  await page.getByRole('combobox', { name: 'PDF 正文字号', exact: true }).selectOption('12')
+  await page.getByRole('combobox', { name: 'PDF 段落行距', exact: true }).selectOption('1.6')
+  await page.getByRole('switch', { name: '导出文首 YAML Front Matter' }).uncheck()
+  await page.keyboard.press('Escape')
+  await page.getByText('文件', { exact: true }).click()
+  await page.getByRole('button', { name: '导出 PDF…', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__FROWD_TEST_HOST__.entered.export_pdf ?? 0)).toBe(1)
+  const result = await page.evaluate(() => {
+    const host = window.__FROWD_TEST_HOST__
+    const html = host.calls.find(call => call.command === 'export_pdf').args.html
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    return {
+      markdown: host.rows.get('a').markdown,
+      body: [...doc.querySelector('article').children].map(node => node.tagName),
+      hasTypography: doc.querySelector('style').textContent.includes('font: 12pt/1.6 '),
+    }
+  })
+  expect(result).toEqual({ markdown, body: ['HR', 'P', 'HR'], hasTypography: true })
+})
+
 test('an unauthorized image fails before the native save or print command', async ({ page }) => {
   await page.addInitScript(installMockHost, { markdown: '# 图片归属\n\n![missing](' + reference + ')' });
   await page.goto('/?testHost=1');await expect(page.locator('.ProseMirror:visible')).toBeVisible();

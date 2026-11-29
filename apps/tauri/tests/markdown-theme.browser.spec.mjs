@@ -12,6 +12,7 @@ async function boot(page, content=markdown){
 }
 async function theme(page,value){
  await page.keyboard.press('Control+,')
+ await page.getByRole('tab',{name:'外观',exact:true}).click()
  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption(value)
  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  await expect(page.locator('.app-shell')).toHaveAttribute('data-theme',value)
@@ -44,8 +45,8 @@ for(const mode of ['light','dark'])test(`SoloMD writing palette preserves docume
  const text=body(page)
  await expect(text).toHaveCSS('color',mode==='light'?'rgb(31, 30, 28)':'rgb(236, 234, 230)')
  expect(await text.evaluate(el=>getComputedStyle(el).fontFamily)).toContain('Segoe UI')
- await expect(text).toHaveCSS('line-height','28.8px')
- await expect(text.locator('p').first()).toHaveCSS('line-height','28.8px')
+ await expect(text).toHaveCSS('line-height','30.4px')
+ await expect(text.locator('p').first()).toHaveCSS('line-height','30.4px')
  await expect(text.locator('a')).toHaveCSS('color',mode==='light'?'rgb(180, 86, 27)':'rgb(244, 162, 107)')
  await expect(text.locator('blockquote')).toHaveCSS('background-color',mode==='light'?'rgb(247, 246, 243)':'rgb(38, 38, 40)')
  await expect(text.locator('blockquote')).toHaveCSS('border-left-width','0px')

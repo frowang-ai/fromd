@@ -95,8 +95,8 @@
           </div>
           <button class="new-tab" aria-label="新建页面" :disabled="state.busy || !state.loaded" @click="action(() => coordinator.create())">＋</button>
           <div class="mode-switch" role="group" aria-label="编辑模式">
-            <button :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'rendered'" :title="'正文（' + shortcutLabel('source') + '）'" @click="executeCommand('rendered')">正文</button>
-            <button :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'source'" :title="'源码（' + shortcutLabel('source') + '）'" @click="executeCommand('sourceMode')">源码</button>
+            <button aria-label="切换为正文视图" :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'rendered'" :title="'正文（' + shortcutLabel('source') + '）'" @click="executeCommand('rendered')">正文</button>
+            <button aria-label="切换为源码视图" :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'source'" :title="'源码（' + shortcutLabel('source') + '）'" @click="executeCommand('sourceMode')">源码</button>
           </div>
         </div>
 
@@ -187,6 +187,7 @@ let contextOrigin=null,contextRequest=0,zoomTimer,zoomFlight=false,zoomApplied=1
 const nameDraft=ref(''),nameComposing=ref(false),nameEditingId=ref(null),narrow=ref(false)
 const initialReading=loadReadingPreferences()
 const readingPreferences=ref(initialReading.preferences),readingError=ref(initialReading.error),readingOpen=ref(false),readingPanel=ref(null)
+let readingReturnFocus=null
 const readingAnalysis=ref({headings:[],wordCount:0,characterCount:0})
 const themeMedia=matchMedia('(prefers-color-scheme: dark)'),systemDark=ref(themeMedia.matches)
 const readingTheme=computed(()=>resolvedReadingTheme(readingPreferences.value,systemDark.value))
@@ -237,7 +238,7 @@ const outline=computed(()=>{
 const contextDocument=computed(()=>state.documents?.find(d=>d.id===contextPage.value))
 const api={...documentsApi,shelve:async id=>{
  const snapshot=await documentsApi.shelve(id)
- if(id===state.activeId)readingOpen.value=false
+ if(id===state.activeId&&readingOpen.value)closeReading()
  return snapshot
 }}
 async function waitAllComposition(){
@@ -287,19 +288,33 @@ watch(()=>[state.activeId,state.markdown,largeSource.value],([id,markdown,long],
  scheduleReadingAnalysis(id,markdown)
 },{immediate:true})
 watch(mode,value=>{if(value==='rendered'&&analysisSkippedInSource)scheduleReadingAnalysis(state.activeId,state.markdown)})
+watch(()=>state.activeId,()=>collapsedOutline.clear())
 function updateReading(patch){const result=saveReadingPreferences({...readingPreferences.value,...patch});readingPreferences.value=result.preferences;readingError.value=result.error;coordinator.setPreferences?.(readingPreferences.value);if(Object.hasOwn(patch,'defaultZoom')){zoom.value=readingPreferences.value.defaultZoom;applyZoom()}if(Object.hasOwn(patch,'startupSidebarOpen'))sidebarOpen.value=readingPreferences.value.startupSidebarOpen;if(Object.hasOwn(patch,'startupSidebarMode'))sidebarMode.value=readingPreferences.value.startupSidebarMode}
 function toggleOutline(heading){if(collapsedOutline.has(heading.start))collapsedOutline.delete(heading.start);else collapsedOutline.add(heading.start)}
 function resetReading(){const result=saveReadingPreferences(DEFAULT_READING_PREFERENCES);readingPreferences.value=result.preferences;readingError.value=result.error;coordinator.setPreferences?.(readingPreferences.value);zoom.value=readingPreferences.value.defaultZoom;sidebarOpen.value=readingPreferences.value.startupSidebarOpen&&!narrow.value;sidebarMode.value=readingPreferences.value.startupSidebarMode;applyZoom()}
 async function openReading(){
  if(state.busy||!state.loaded)return
- closeMenus()
  if(readingOpen.value){closeReading();return}
+ const focused=document.activeElement
+ readingReturnFocus=focused?.closest('.menu-popup')?.parentElement.querySelector('summary') ?? focused
+ closeMenus()
+ closeContext()
  if(findState.open)closeFind()
  if(narrow.value)sidebarOpen.value=false
  readingOpen.value=true
  await nextTick();readingPanel.value?.focus()
 }
-function closeReading(){readingOpen.value=false}
+function closeReading(restoreFocus=true){
+ const previous=readingReturnFocus
+ readingReturnFocus=null
+ readingOpen.value=false
+ if(restoreFocus)nextTick(()=>{
+  if(readingOpen.value)return
+  if(previous?.isConnected&&previous.getClientRects().length)previous.focus()
+  else if(current.value)editor.value?.focus()
+  else document.querySelector('.new-tab')?.focus()
+ })
+}
 let searchTimer
 watch(()=>[query.value,state.markdown,state.loaded,state.documents.map(d=>[d.id,d.title,d.revision,d.shelved].join(':')).join('|')],()=>{
  clearTimeout(searchTimer)
@@ -393,7 +408,7 @@ async function refreshFind(index=findState.index,{reveal=true}={}){
 }
 function openFind(){
  closeMenus()
- readingOpen.value=false
+ if(readingOpen.value)closeReading(false)
  findSerial++;invalidateFindTarget()
  findState.open=true;findState.owner=null;findState.pending=null
  nextTick(()=>{findInput.value?.focus();findInput.value?.select();refreshFind(0)})
@@ -573,8 +588,8 @@ function finishName(event){if(nameComposing.value)return;const id=event.target.d
 function nameEnter(event){if(event.isComposing||nameComposing.value||event.keyCode===229)return;event.preventDefault();event.target.blur()}
 async function focusName(id){contextPage.value=null;await selectPage(id);await nextTick();const input=document.querySelector('.name-dock input');input?.focus();input?.select()}
 function reveal(heading){
- const displayed=outline.value
- if(!displayed.some(item=>item.start===heading.start))return
+ if(!outline.value.some(item=>item.start===heading.start))return
+ const displayed=readingAnalysis.value.headings
  const owner=editor.value?.currentOwner?.()
  return action(async()=>{
   let navigated=false
@@ -583,7 +598,8 @@ function reveal(heading){
   if(!owner||live?.id!==owner.id||live.generation!==owner.generation)return
   coordinator.capture()
   readingAnalysis.value=analyzeReading(state.markdown||'')
-  const fresh=outline.value,matches=fresh.filter(item=>item.title===heading.title&&item.level===heading.level)
+  const fresh=readingAnalysis.value.headings
+  const matches=fresh.filter(item=>item.title===heading.title&&item.level===heading.level)
   const unchanged=displayed.length===fresh.length&&displayed.every((item,index)=>item.title===fresh[index].title&&item.level===fresh[index].level)
   let target=null
   if(unchanged)target=fresh[heading.index]
@@ -625,7 +641,7 @@ function executeCommand(command){
  const active=Boolean(current.value)
  if(state.pageError&&['save','saveAs','exportPdf','insertImage','insertAttachment','source','sourceMode','rendered','find','replace'].includes(command))return
  switch(command){
-  case 'checkUpdates': closeMenus();return updater.check()
+  case 'checkUpdates': closeMenus();if(readingOpen.value)closeReading();return updater.check()
   case 'new': return action(()=>coordinator.create())
   case 'open': return action(()=>coordinator.open())
   case 'import': return action(()=>coordinator.importFile())
@@ -676,10 +692,10 @@ onMounted(async()=>{
  if(disposed){closeDispose();openDispose?.();return}
  // Cold-start Open With / argv paths were queued natively before this listener.
  if(state.loaded){
-  let pending=false
-  try{pending=await api.hasPendingOpen()}catch(error){coordinator.report(error)}
+  let pending=coordinator.startupOpenPending
+  if(pending===null)try{pending=await api.hasPendingOpen()}catch(error){coordinator.report(error)}
   if(disposed)return
-  openRequests.start(pending)
+  openRequests.start(Boolean(pending))
  }
 })
 onBeforeUnmount(()=>{disposed=true;updater.dispose();menuDispose?.();openDispose?.();openRequests.dispose();hideDragFeedback();clearTimeout(zoomTimer);window.removeEventListener('pointerdown',outsideMenus,true);window.removeEventListener('wheel',zoomWheel,true);window.removeEventListener('resize',contextResize);clearTimeout(analysisTimer);themeMedia.removeEventListener('change',themeChanged);search.dispose();clearTimeout(searchTimer);clearTimeout(viewTimer);closeDispose?.();coordinator.dispose();media.removeEventListener('change',resize);window.removeEventListener('focusin',rememberEditableFocus,true);window.removeEventListener('compositionstart',globalStart,true);window.removeEventListener('compositionend',globalEnd,true);window.removeEventListener('keydown',shortcut,true);window.removeEventListener('frowd:open-link',openLink)})

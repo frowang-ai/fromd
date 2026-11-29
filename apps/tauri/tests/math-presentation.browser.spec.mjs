@@ -85,6 +85,7 @@ test('dark narrow presentation keeps placeholders and editing within the documen
  await page.setViewportSize({width:560,height:760})
  await boot(page,'$$\n\n$$\n\n正文 $x^2$。')
  await page.keyboard.press('Control+,')
+ await page.getByRole('tab',{name:'外观',exact:true}).click()
  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption('dark')
  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  const preview=body(page).getByRole('button',{name:'编辑行间公式',exact:true})

@@ -94,7 +94,7 @@ test('Ctrl slash switches body/source and consumes embedded editor shortcuts wit
  await source(page).dispatchEvent('keydown',{key:'、',code:'Slash',ctrlKey:true,bubbles:true,cancelable:true})
  await expect(page.locator('.ProseMirror:visible')).toBeVisible()
  await page.getByText('视图',{exact:true}).click()
- await expect(page.getByRole('button',{name:/源码/})).toContainText('Ctrl+/')
+ await expect(page.getByRole('navigation',{name:'应用菜单'}).getByRole('button',{name:/^源码/})).toContainText('Ctrl+/')
 })
 test('zoom shortcuts, wheel and menu share bounded page zoom without changing Markdown or reading font',async({page})=>{
  await boot(page)

@@ -10,6 +10,7 @@ for(const fontSize of [16,20])test(`rendered heading hierarchy never grows at a 
  await expect(body).toBeVisible()
  if(fontSize!==16){
   await page.keyboard.press('Control+,')
+  await page.getByRole('tab',{name:'外观',exact:true}).click()
   await page.getByRole('combobox',{name:'正文字号',exact:true}).selectOption(String(fontSize))
   await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  }

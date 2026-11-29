@@ -8,7 +8,7 @@
  </div>
 </template>
 <script setup>
-import {ref,nextTick,onMounted,onBeforeUnmount} from 'vue'
+import {ref,nextTick,onMounted,onBeforeUnmount,watch} from 'vue'
 import MarkdownEditor from '@frowang/editor'
 import {sourceOffset} from '@frowang/editor/location'
 import {resourceImageUrl} from '../documents/host.mjs'
@@ -50,7 +50,11 @@ function endBlankClick(event){
  if(!intent||intent.owner!==owner||frozen.value||composing||mode.value!=='rendered'||!primaryEndClick(event)||event.detail!==1||Math.hypot(event.clientX-intent.x,event.clientY-intent.y)>5)return
  if(engine.value.placeEndBlank(intent.plan))event.preventDefault()
 }
-const resolveImage=src=>/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)?src:remoteImageUrl(src)?(props.allowRemoteImages?remoteImageUrl(src):null):resourceImageUrl(renderDocId,src)
+function resolveImage(src){
+ if(/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src))return src
+ const remote=remoteImageUrl(src)
+ return remote?(props.allowRemoteImages?remote:null):resourceImageUrl(renderDocId,src)
+}
 async function ready(){await nextTick();await engine.value.whenReady();await engineRecovery;if(disposed)throw Error('编辑器已关闭。')}
 function owns(event){return !disposed&&owner&&event?.id===owner.id&&event.generation===owner.generation}
 function onEngineRelease(event){
@@ -150,7 +154,8 @@ function undoSource(redo){
  source.value.value=history.text;const s=result.selection||{start:history.text.length,end:history.text.length}
  sourceRange=s;source.value.setSelectionRange(s.start,s.end);emit('change',{...owner,markdown:history.text})
 }
-const sourcePairs={'$':'$','*':'*','_':'_','`':'`','~':'~','(':')','[':']','{':'}','"':'"',"'":"'"}
+const bracketPairs={'(':')','[':']','{':'}','"':'"',"'":"'"}
+const markdownPairs={'*':'*','_':'_','`':'`','~':'~'}
 function formattingShortcut(event){
  if(!owner||frozen.value||composing||event.isComposing||event.keyCode===229)return null
  return matchEditorShortcut(event,props.linkModifier==='meta')
@@ -193,7 +198,7 @@ function sourceKey(event){
   event.preventDefault();event.stopPropagation()
   return applySourceFormat(input,shortcut)
  }
- const closing=(props.autoPairBrackets&&sourcePairs[event.key]) || (props.autoPairMarkdown&&['*','_','`','~'].includes(event.key)&&event.key) || (props.autoPairMath&&event.key==='$'?'$':null)
+ const closing=(props.autoPairBrackets&&bracketPairs[event.key]) || (props.autoPairMarkdown&&markdownPairs[event.key]) || (props.autoPairMath&&event.key==='$'?'$':null)
  if(event.ctrlKey||event.metaKey||event.altKey||!closing)return
  const range=sourceSelection(), text=input.value
  if(range.start>=range.end)return
@@ -388,6 +393,7 @@ function end(event){
  if(event.target===source.value)sourceChanged({target:source.value,isComposing:false})
 }
 onMounted(()=>{root.value.addEventListener('compositionstart',start);root.value.addEventListener('compositionend',end);ready().then(editable).catch(()=>{})})
+watch(()=>props.allowRemoteImages,()=>engine.value?.refreshImages())
 onBeforeUnmount(()=>{disposed=true;owner=null;root.value?.removeEventListener('compositionstart',start);root.value?.removeEventListener('compositionend',end)})
 defineExpose({largeDocument,currentOwner,revealHeading,findReplace,replaceFind,prepareFileImport,prepareResourcePaste,commitResourcePaste,insertResources,resourceDropPosition,ready,waitComposition,capture,activate,setFrozen,setMode,reveal,revealMatch,clear,focus,rememberEditableFocus,formatFromMenu})
 </script>
@@ -396,7 +402,7 @@ defineExpose({largeDocument,currentOwner,revealHeading,findReplace,replaceFind,p
 .pm-port .writing-editor .milkdown>.ProseMirror{min-height:calc(100dvh - 220px)}
 /* Skip cursor decorations before the first document block. The name dock has its own row. */
 .pm-port .writing-editor .milkdown>.ProseMirror>:nth-child(1 of :not(.ProseMirror-widget,.prosemirror-virtual-cursor)){margin-top:0}
-.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:14px 36px 108px;font:15px/var(--reading-line-height,1.85) var(--editor-font-mono);tab-size:var(--editor-tab-size,4);white-space:pre-wrap;overflow-x:auto}
+.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:14px 36px 108px;font:15px/1.85 var(--editor-font-mono);tab-size:4;white-space:pre-wrap;overflow-x:auto}
 .pm-port .markdown-source[wrap="off"]{white-space:pre;overflow-x:auto}
 .pm-port .milkdown .ProseMirror .tableWrapper{overflow:visible}
 @media(max-width:760px){.pm-scroller,.pm-port .markdown-source{padding-left:22px;padding-right:22px}}
