@@ -252,19 +252,47 @@ fn kind(bytes: &[u8], name: &str, required: bool) -> Result<(String, String)> {
 pub fn validate_image(bytes: &[u8]) -> Result<String> {
     kind(bytes, "image", true).map(|(_, mime)| mime)
 }
-pub(super) fn bounded_read(path: &Path, max: usize) -> Result<Vec<u8>> {
+fn open_bounded(path: &Path, max: usize) -> Result<File> {
     let info = fs::metadata(path)?;
     if !info.is_file() || info.len() > max as u64 {
         return Err(invalid("资源不是普通文件或超过单文件上限。"));
     }
+    Ok(File::open(path)?)
+}
+fn read_bounded(file: File, max: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    File::open(path)?
-        .take(max as u64 + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(max as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > max {
         return Err(invalid("读取期间资源增长超过上限。"));
     }
     Ok(bytes)
+}
+pub(super) fn bounded_read(path: &Path, max: usize) -> Result<Vec<u8>> {
+    read_bounded(open_bounded(path, max)?, max)
+}
+
+/// An image authorized for a document and opened while resolving its path.
+/// Reading this handle requires no access to the store.
+pub struct ResourceImage {
+    file: File,
+    expected_hash: Option<String>,
+}
+impl ResourceImage {
+    pub fn read(self) -> Result<(Vec<u8>, String)> {
+        let bytes = read_bounded(self.file, MAX_IMAGE_BYTES)?;
+        if let Some(hash) = self.expected_hash {
+            verify_object(&bytes, &hash)?;
+        }
+        let mime = validate_image(&bytes)?;
+        Ok((bytes, mime))
+    }
+}
+
+fn verify_object(bytes: &[u8], hash: &str) -> Result<()> {
+    if hash_bytes(bytes) != hash {
+        return Err(invalid("受管资源已被修改，未读取或覆盖。"));
+    }
+    Ok(())
 }
 fn budget(bytes: u64, count: usize) -> Result<()> {
     if bytes > MAX_OBJECT_BYTES || count > MAX_OBJECTS {
@@ -431,8 +459,7 @@ impl Store {
         }
         Ok(root)
     }
-    fn owned_object(&self, id: &str, reference: &str) -> Result<Option<PathBuf>> {
-        self.ensure_exists(id)?;
+    fn owned_object_path(&self, id: &str, reference: &str) -> Result<Option<(PathBuf, String)>> {
         let normalized = relative(reference)?.to_string_lossy().replace('\\', "/");
         let Some(file) = normalized.trim_start_matches("./").strip_prefix(PREFIX) else {
             return Ok(None);
@@ -449,10 +476,14 @@ impl Store {
         {
             return Err(invalid("受管资源文件越界。"));
         }
-        let bytes = bounded_read(&path, MAX_ATTACHMENT_BYTES)?;
-        if hash_bytes(&bytes) != hash {
-            return Err(invalid("受管资源已被修改，未读取或覆盖。"));
-        }
+        Ok(Some((path, hash.to_owned())))
+    }
+    fn owned_object(&self, id: &str, reference: &str) -> Result<Option<PathBuf>> {
+        self.ensure_exists(id)?;
+        let Some((path, hash)) = self.owned_object_path(id, reference)? else {
+            return Ok(None);
+        };
+        verify_object(&bounded_read(&path, MAX_ATTACHMENT_BYTES)?, &hash)?;
         Ok(Some(path))
     }
     fn bound_resource_mime(&self, id: &str, hash: &str, ext: &str) -> Result<Option<String>> {
@@ -819,6 +850,9 @@ impl Store {
         if let Some(path) = self.owned_object(id, reference)? {
             return Ok(path);
         }
+        Self::relative_resource_path(document_path, reference)
+    }
+    fn relative_resource_path(document_path: Option<&str>, reference: &str) -> Result<PathBuf> {
         let rel = relative(reference)?;
         let document = Path::new(document_path.ok_or_else(|| {
             invalid("未保存草稿的外部图片没有所属目录，请先通过本页导入。")
@@ -837,12 +871,16 @@ impl Store {
     fn resource_document_path(&self, id: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT path FROM documents WHERE id=?1", params![id], |r| r.get(0))?)
     }
-    pub fn resource_image(&self, id: &str, reference: &str) -> Result<(Vec<u8>, String)> {
+    pub fn prepare_resource_image(&self, id: &str, reference: &str) -> Result<ResourceImage> {
         let document_path = self.resource_document_path(id)?;
-        let path = self.source_resource(id, document_path.as_deref(), reference)?;
-        let bytes = bounded_read(&path, MAX_IMAGE_BYTES)?;
-        let (_, mime) = kind(&bytes, "image", true)?;
-        Ok((bytes, mime))
+        let (path, expected_hash) = match self.owned_object_path(id, reference)? {
+            Some((path, hash)) => (path, Some(hash)),
+            None => (Self::relative_resource_path(document_path.as_deref(), reference)?, None),
+        };
+        Ok(ResourceImage { file: open_bounded(&path, MAX_IMAGE_BYTES)?, expected_hash })
+    }
+    pub fn resource_image(&self, id: &str, reference: &str) -> Result<(Vec<u8>, String)> {
+        self.prepare_resource_image(id, reference)?.read()
     }
     fn synced_resource_size(
         dest: &Path,

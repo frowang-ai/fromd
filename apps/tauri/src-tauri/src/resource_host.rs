@@ -219,10 +219,10 @@ pub(super) fn image_response(
         }
         let (id, reference) = protocol_urls::image_route(&request.uri().to_string())?;
         let state = app.state::<AppState>();
-        let result = lock(&state)?
-            .resource_image(&id, &reference)
-            .map_err(|e| e.to_string());
-        result
+        let image = lock(&state)?
+            .prepare_resource_image(&id, &reference)
+            .map_err(|e| e.to_string())?;
+        image.read().map_err(|e| e.to_string())
     })();
     match result {
         Ok((bytes, mime)) if mime == "image/svg+xml" => response

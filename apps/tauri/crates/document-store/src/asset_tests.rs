@@ -61,6 +61,25 @@ fn svg_import_display_and_legacy_attachment_upgrade_share_validation() {
 }
 
 #[test]
+fn prepared_images_read_without_the_store_and_validate_the_actual_bytes() {
+    let (_dir, mut store, id) = setup();
+    let image = import(&mut store, &id, SVG, "image.svg", true);
+    let other = store.create("", "unrelated").unwrap().active_id.unwrap();
+    assert!(store.prepare_resource_image(&other, &image.reference).is_err());
+
+    let original = store.prepare_resource_image(&id, &image.reference).unwrap();
+    let changed = store.prepare_resource_image(&id, &image.reference).unwrap();
+    let path = store.managed_attachment(&id, &image.reference).unwrap().unwrap();
+    drop(store);
+    assert_eq!(original.read().unwrap(), (SVG.to_vec(), "image/svg+xml".into()));
+
+    let replacement = [SVG, b"\n"].concat();
+    assert_eq!(validate_image(&replacement).unwrap(), "image/svg+xml");
+    fs::write(path, replacement).unwrap();
+    assert!(changed.read().unwrap_err().to_string().contains("受管资源已被修改"));
+}
+
+#[test]
 fn svg_rejects_malformed_xml_active_content_and_nonlocal_references() {
     let ns = "http://www.w3.org/2000/svg";
     for xml in [
