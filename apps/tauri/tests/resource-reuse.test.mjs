@@ -30,7 +30,7 @@ async function fixture(timeout=1000){
  port.freeze=async()=>{await port.waitComposition();port.frozen=true;return()=>port.frozen=false}
  port.prepareResourcePaste=async payload=>({references:payload.references||[{reference,image:true}],text:payload.text||' pasted',before:port.current.markdown,id:port.current.id})
  port.commitResourcePaste=async prepared=>{assert.equal(port.frozen,true);assert.equal(prepared.before,port.current.markdown);assert.equal(prepared.id,port.current.id);port.current.markdown+=prepared.text;calls.push('insert')}
- const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),view:async()=>{},update:async(id,markdown,revision)=>{Object.assign(rows.get(id),{markdown,revision});return snapshot()},activate:async id=>{currentId=id;return snapshot()},reuseResources:async(id,references,purpose)=>{calls.push({id,references,purpose})}}
+ const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),view:async()=>{},update:async(id,markdown,revision)=>{const {markdown: _body,...doc}=Object.assign(rows.get(id),{markdown,revision});return doc},activate:async id=>{currentId=id;return snapshot()},reuseResources:async(id,references,purpose)=>{calls.push({id,references,purpose})}}
  const c=new DocumentCoordinator(api,port,state,{autosaveMs:60000,resourceTimeoutMs:timeout});const f={rows,c,api,port,state,calls,owner:()=>({id:port.current.id,generation:port.current.generation})};all.push(f);await c.boot();return f
 }
 test('reference paste waits IME, binds before one frozen insertion, and drains before queued switch',async()=>{

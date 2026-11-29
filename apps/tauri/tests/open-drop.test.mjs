@@ -105,8 +105,8 @@ function coordinatorFixture(){
  const snapshot=()=>({documents:[...rows.values()].map(({markdown,...doc})=>({...doc})),activeId})
  const api={
   list:async()=>snapshot(),read:async id=>({...rows.get(id)}),
-  update:async(id,markdown,revision)=>{calls.push('update:'+markdown);Object.assign(rows.get(id),{markdown,revision});return snapshot()},
-  view:async()=>snapshot(),
+  update:async(id,markdown,revision)=>{calls.push('update:'+markdown);const {markdown: _body,...doc}=Object.assign(rows.get(id),{markdown,revision});return doc},
+  view:async()=>null,
   openPending:async()=>{
    calls.push('openPending');const errors=[];let opened=0
    for(const entry of queue.splice(0)){

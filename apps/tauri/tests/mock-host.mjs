@@ -13,7 +13,7 @@ export function installMockHost(options = {}) {
  {id:'a',title:'方案讨论',markdown:text,shelved:false},
  {id:'b',title:'公式推导',markdown:'# 第二篇\n\n数学 $x^2$ 与代码。',shelved:false},
  {id:'c',title:'阅读摘录',markdown:'收起页合成内容',shelved:true}
- ]).map((d,position)=>[d.id,{path:null,revision:0,position,dirty:false,conflict:false,viewState:null,...d,savedText:d.path?d.markdown:'',preview:d.markdown.slice(0,1200)}]));
+ ]).map((d,position)=>[d.id,{path:null,revision:0,position,dirty:false,conflict:false,viewState:null,...d,savedText:d.path?d.markdown:''}]));
  let activeId=Object.hasOwn(options,'activeId')?options.activeId:'a',layoutRevision=0,counter=10,removed=null,callbacks=[];
  const h={rows,externalTexts:new Map((options.missingFiles||[]).map(id=>[id,null])),calls:[],holds:new Set(options.holds||[]),gates:new Map(),entered:{},fail:null,saveChoice:'save',openChoice:null,closed:false};
  h.updateResult=options.updateResult??{currentVersion:'0.5.2',version:'0.6.0',platform:'windows'};
@@ -28,7 +28,8 @@ export function installMockHost(options = {}) {
   const object=h.bindings.get(id)?.has(reference)?h.objects.get(reference):h.localResources.get(localKey(rows.get(id),reference));
   return object?'data:'+object.mime+';base64,'+object.base64:null;
  };
- const snapshot=()=>({documents:[...rows.values()].sort((a,b)=>a.position-b.position).map(({markdown,savedText,...d})=>({...d,dirty:markdown!==savedText})),activeId,layoutRevision,undoRemoval:removed?.doc.title??null});
+ const metadata=({markdown,savedText,...doc})=>({...doc,dirty:markdown!==savedText});
+ const snapshot=()=>({documents:[...rows.values()].sort((a,b)=>a.position-b.position).map(metadata),activeId,layoutRevision,undoRemoval:removed?.doc.title??null});
  h.release=command=>{h.holds.delete(command);h.gates.get(command)?.();h.gates.delete(command)};
  h.closeListenerReady=false;h.closePending=false;h.closeDispatched=false;
  h.onClose=async fn=>{
@@ -106,7 +107,7 @@ export function installMockHost(options = {}) {
    case 'commit_document_import':{
     if(rows.has(args.token)){if(rows.get(args.token).markdown!==args.markdown)throw Error('导入回执不一致');return snapshot()}
     const pending=h.pendingImport;if(!pending||pending.source.token!==args.token||!pending.assets)throw Error('导入来源未准备');
-    const id=args.token;const d={id,title:pending.source.title,path:null,markdown:args.markdown,revision:0,position:rows.size,shelved:false,viewState:null,savedText:'',conflict:false,preview:args.markdown.slice(0,1200),bom:pending.source.bom,eol:pending.source.eol};
+    const id=args.token;const d={id,title:pending.source.title,path:null,markdown:args.markdown,revision:0,position:rows.size,shelved:false,viewState:null,savedText:'',conflict:false,bom:pending.source.bom,eol:pending.source.eol};
     const refs=new Set();for(const asset of pending.assets){h.objects.set(asset.reference,asset);refs.add(asset.reference)}h.bindings.set(id,refs);
     rows.set(id,d);activeId=id;layoutRevision++;h.pendingImport=null;if(h.importLostAck){h.importLostAck=false;throw Error('合成回执丢失')}return snapshot();
    }
@@ -191,16 +192,20 @@ export function installMockHost(options = {}) {
     // Synthetic check_external: refresh a clean file on read, retain dirty local edits.
     if(doc.path&&h.externalTexts.has(doc.id)){
      if(doc.markdown!==doc.savedText)doc.conflict=true;
-     else {doc.markdown=h.externalTexts.get(doc.id);doc.savedText=doc.markdown;doc.preview=doc.markdown.slice(0,1200);doc.revision++;h.externalTexts.delete(doc.id)}
+     else {doc.markdown=h.externalTexts.get(doc.id);doc.savedText=doc.markdown;doc.revision++;h.externalTexts.delete(doc.id)}
     }
     return {...doc,dirty:doc.markdown!==doc.savedText};
    }
    case 'create_document':{
-    const id='new-'+counter++;rows.set(id,{id,title:args.title,path:null,markdown:args.markdown,revision:0,position:rows.size,shelved:false,viewState:null,savedText:'',conflict:false,preview:''});activeId=id;layoutRevision++;return snapshot();
+    const id='new-'+counter++;rows.set(id,{id,title:args.title,path:null,markdown:args.markdown,revision:0,position:rows.size,shelved:false,viewState:null,savedText:'',conflict:false});activeId=id;layoutRevision++;return snapshot();
    }
-   case 'update_document':if(!doc)throw Error('page removed');if(args.revision<doc.revision||args.revision>doc.revision+1||args.revision===doc.revision&&args.markdown!==doc.markdown)throw Error('revision conflict');Object.assign(doc,{markdown:args.markdown,revision:args.revision,preview:args.markdown.slice(0,1200),bodyInDb:true});return snapshot();
+   case 'update_document':
+    if(!doc)throw Error('page removed');
+    if(args.revision<doc.revision||args.revision>doc.revision+1||args.revision===doc.revision&&args.markdown!==doc.markdown)throw Error('revision conflict');
+    if(args.revision>doc.revision)Object.assign(doc,{markdown:args.markdown,revision:args.revision,bodyInDb:true});
+    return metadata(doc);
    case 'rename_document':if(!doc||doc.path)throw Error('file name locked');doc.title=args.title.trim()||'未命名笔记';return snapshot();
-   case 'set_view_state':if(!doc)throw Error('page removed');doc.viewState=args.viewState;return snapshot();
+   case 'set_view_state':if(!doc)throw Error('page removed');doc.viewState=args.viewState;return null;
    case 'activate_document':if(!doc)throw Error('page removed');doc.shelved=false;activeId=doc.id;layoutRevision++;return snapshot();
    case 'shelve_document':{
     if(!doc)throw Error('page removed');doc.shelved=true;
@@ -246,7 +251,7 @@ export function installMockHost(options = {}) {
      const markdown=h.disk.get(entry.path);
      if(markdown===undefined){errors.push('「'+entry.path.split('/').pop()+'」无法打开：文件不存在。');continue}
      const id='opened-'+counter++;
-     rows.set(id,{id,title:entry.path.split('/').pop(),path:entry.path,markdown,savedText:markdown,revision:0,position:Math.max(-1,...[...rows.values()].map(d=>d.position))+1,shelved:false,viewState:null,conflict:false,preview:markdown.slice(0,1200)});
+     rows.set(id,{id,title:entry.path.split('/').pop(),path:entry.path,markdown,savedText:markdown,revision:0,position:Math.max(-1,...[...rows.values()].map(d=>d.position))+1,shelved:false,viewState:null,conflict:false});
      activeId=id;layoutRevision++;opened++;
     }
     return {snapshot:opened?snapshot():null,opened,errors};

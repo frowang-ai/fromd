@@ -11,9 +11,9 @@ function fixture() {
  const snapshot=()=>({documents:[...rows.values()].map(({markdown,...doc})=>({...doc})),activeId});
  const api={
   list:async()=>snapshot(),read:async id=>({...rows.get(id)}),
-  update:async(id,markdown,revision)=>{calls.push({id,markdown,revision});if(fail)throw Error('disk full'); Object.assign(rows.get(id),{markdown,revision});return snapshot()},
+  update:async(id,markdown,revision)=>{calls.push({id,markdown,revision});if(fail)throw Error('disk full'); const {markdown: _body,...doc}=Object.assign(rows.get(id),{markdown,revision});return doc},
   rename:async(id,title)=>{rows.get(id).title=title;return snapshot()},
-  view:async(id,viewState)=>{rows.get(id).viewState=viewState;return snapshot()},
+  view:async(id,viewState)=>{rows.get(id).viewState=viewState;return null},
   activate:async id=>{activeId=id;rows.get(id).shelved=false;return snapshot()},
   shelve:async id=>{rows.get(id).shelved=true;if(activeId===id)activeId=[...rows.values()].find(d=>!d.shelved)?.id??null;return snapshot()},
  };
@@ -47,6 +47,40 @@ for(const fail of ['composition','body','name','view','checkpoint','spawn'])test
  await assert.rejects(c.handoffUpdate(install));assert.equal(state.busy,false);assert.equal(frozen,false);
  assert.equal(port.current.markdown,'保留未保存正文');assert.equal(installs,fail==='spawn'?1:0);
  broken=false;await c.handoffUpdate(install);assert.equal(rows.get('a').markdown,'保留未保存正文');assert.equal(rows.get('a').title,'保留标题');
+});
+
+test('only changed view states are written and acknowledgements belong to their document',async()=>{
+ const {c,port,api,rows}=fixture();await c.boot();
+ const writes=[];const view=api.view;
+ api.view=async(id,value)=>{writes.push([id,value.scrollTop]);return view(id,value)};
+ await c.flush();await c.flush();
+ await c.activate('b');await c.flush();
+ await c.activate('a');await c.flush();
+ assert.deepEqual(writes,[['a',0],['b',0]]);
+ port.current.viewState={mode:'rendered',scrollTop:120};
+ await c.flush();
+ assert.deepEqual(writes,[['a',0],['b',0],['a',120]]);
+ assert.equal(rows.get('a').viewState.scrollTop,120);
+});
+
+test('a failed view acknowledgement is retried and a newer view is drained before close',async()=>{
+ const {c,port,api,rows}=fixture();await c.boot();
+ const gate=deferred(),entered=deferred(),writes=[];const view=api.view;
+ api.view=async(id,value)=>{
+  writes.push(value.scrollTop);
+  if(writes.length===1)throw Error('view write failed');
+  if(writes.length===2){entered.resolve();await gate.promise}
+  return view(id,value);
+ };
+ port.current.viewState={mode:'rendered',scrollTop:12};
+ await assert.rejects(c.flush(),/view write failed/);
+ const flushing=c.flush();await entered.promise;
+ port.current.viewState={mode:'rendered',scrollTop:34};
+ api.checkpoint=async()=>assert.equal(rows.get('a').viewState.scrollTop,34);
+ api.closeReady=async()=>{};
+ const closing=c.close();
+ gate.resolve();await Promise.all([flushing,closing]);
+ assert.deepEqual(writes,[12,12,34]);
 });
 
 test('last input is persisted even when no delayed change notification fired',async()=>{
@@ -153,13 +187,13 @@ function externalRead(f){
   const doc=f.rows.get(id);
   if(doc.path&&pending.has(id)){
    if(doc.dirty)doc.conflict=true;
-   else {Object.assign(doc,{markdown:pending.get(id),revision:doc.revision+1,preview:pending.get(id),dirty:false});pending.delete(id)}
+   else {Object.assign(doc,{markdown:pending.get(id),revision:doc.revision+1,dirty:false});pending.delete(id)}
   }
   return read(id);
  };
  f.api.update=async(id,body,revision)=>{
   if(revision!==f.rows.get(id).revision+1)throw Error('revision conflict');
-  const result=await update(id,body,revision);f.rows.get(id).dirty=true;return result;
+  const result=await update(id,body,revision);f.rows.get(id).dirty=true;return {...result,dirty:true};
  };
  return pending;
 }

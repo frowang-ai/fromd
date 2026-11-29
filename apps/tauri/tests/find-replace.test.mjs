@@ -68,8 +68,8 @@ test('queued replace rejects a target whose page changed before execution', asyn
   const state = {}, api = {
     list: async () => ({documents: [...rows.values()], activeId: 'a', layoutRevision: 0}),
     read: async id => rows.get(id),
-    update: async (id, markdown, revision) => { rows.get(id).markdown = markdown; rows.get(id).revision = revision; return {documents: [...rows.values()], activeId: id, layoutRevision: 0} },
-    view: async () => ({}),
+    update: async (id, markdown, revision) => { rows.get(id).markdown = markdown; rows.get(id).revision = revision; const {markdown: _body, ...doc} = rows.get(id); return doc },
+    view: async () => null,
   }
   const port = {
     current: null, ready: async () => {}, waitComposition: async () => {}, freeze: async () => () => {},
@@ -96,8 +96,8 @@ test('cancelled queued read-only find is a no-op without reporting an error', as
   const state = {}, api = {
     list: async () => ({documents: [...rows.values()], activeId: 'a', layoutRevision: 0}),
     read: async id => rows.get(id),
-    update: async () => ({documents: [...rows.values()], activeId: 'a', layoutRevision: 0}),
-    view: async () => ({}),
+    update: async id => ({id, revision: rows.get(id).revision}),
+    view: async () => null,
   }
   const port = {
     current: null,

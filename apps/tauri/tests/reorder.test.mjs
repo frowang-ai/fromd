@@ -6,7 +6,7 @@ function fixture(){
  const rows=[{id:'a',title:'A',shelved:false},{id:'x',title:'X',shelved:true},{id:'b',title:'B',shelved:false},{id:'c',title:'C',shelved:false}].map((d,position)=>({...d,position,markdown:d.id,revision:0}));
  let revision=4,activeId='b';const calls=[];const snapshot=()=>({documents:structuredClone(rows),activeId,layoutRevision:revision});
  const api={list:async()=>snapshot(),read:async id=>({...rows.find(d=>d.id===id)}),
- update:async(id,markdown,r)=>{calls.push('update');Object.assign(rows.find(d=>d.id===id),{markdown,revision:r});return snapshot()},
+ update:async(id,markdown,r)=>{calls.push('update');const {markdown: _body,...doc}=Object.assign(rows.find(d=>d.id===id),{markdown,revision:r});return doc},
  reorder:async(ids,expected)=>{calls.push('reorder');if(expected!==revision)throw Error('stale layout');let n=0;const next=rows.map(d=>d.shelved?d.id:ids[n++]);next.forEach((id,position)=>rows.find(d=>d.id===id).position=position);rows.sort((a,b)=>a.position-b.position);revision++;return snapshot()}};
  const port={ready:async()=>{},waitComposition:async()=>{},activate:async d=>port.current={...d,state:{history:'keep'},viewState:{mode:'source',scrollTop:18}},capture:()=>port.current,clear:()=>port.current=null};
  const state={};const c=new DocumentCoordinator(api,port,state,{autosaveMs:60000});

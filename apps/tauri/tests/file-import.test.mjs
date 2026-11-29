@@ -11,7 +11,7 @@ async function fixture(timeout=1000){
  const port={current:null,frozen:false,ready:async()=>{},waitComposition:async()=>{},capture:()=>port.current&&({...port.current}),activate:async d=>{port.current={...d}},clear:()=>port.current=null}
  port.freeze=async()=>{await port.waitComposition();port.frozen=true;return()=>port.frozen=false}
  port.prepareFileImport=source=>({references:[],warnings:source.kind==='html'?['HTML 基础结构；样式不保留']:[],finish:()=>source.content})
- const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),activate:async id=>{activeId=id;return snapshot()},update:async(id,markdown,revision)=>{Object.assign(rows.get(id),{markdown,revision});return snapshot()},view:async()=>snapshot(),checkpoint:async()=>{},closeReady:async()=>events.push('close'),
+ const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),activate:async id=>{activeId=id;return snapshot()},update:async(id,markdown,revision)=>{const {markdown: _body,...doc}=Object.assign(rows.get(id),{markdown,revision});return doc},view:async()=>null,checkpoint:async()=>{},closeReady:async()=>events.push('close'),
  chooseImport:async()=>({cancelled:false,source:{token:'new',kind:'text',title:'导入',content:'new text'}}),
  prepareImportResources:async()=>[],commitImport:async(token,markdown)=>{assert.equal(port.frozen,true);const id='new';rows.set(id,{id,title:'导入',markdown,revision:0,path:null,position:rows.size,shelved:false});activeId=id;events.push('commit');return snapshot()}}
  const c=new DocumentCoordinator(api,port,state,{autosaveMs:60000,resourceTimeoutMs:timeout,pickerTimeoutMs:timeout});fixtures.push(c);await c.boot();return{c,api,port,state,rows,events}

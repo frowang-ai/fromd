@@ -110,8 +110,12 @@ fn revision_conflicts_and_unchanged_retry_are_distinguished() {
     let dir = tempdir().unwrap();
     let mut store = Store::open(dir.path(), 100_000).unwrap();
     let id = store.create("", "draft").unwrap().active_id.unwrap();
-    store.update(&id, "最新输入", 1).unwrap();
-    store.update(&id, "最新输入", 1).unwrap();
+    let updated = store.update(&id, "最新输入", 1).unwrap();
+    let retried = store.update(&id, "最新输入", 1).unwrap();
+    assert_eq!(updated.id, id);
+    assert_eq!(updated.revision, 1);
+    assert!(updated.dirty && updated.body_in_db && !updated.conflict);
+    assert_eq!(serde_json::to_value(&updated).unwrap(), serde_json::to_value(&retried).unwrap());
     assert!(store.update(&id, "stale", 0).is_err());
     assert!(store.update(&id, "same-version overwrite", 1).is_err());
     assert_eq!(store.read_stored(&id).unwrap().markdown, "最新输入");
@@ -235,7 +239,7 @@ fn large_clean_file_uses_disk_for_body_search_and_undo_but_keeps_dirty_recovery(
     let id = store.open_file(&file).unwrap().active_id.unwrap();
     let row = store.read_stored(&id).unwrap();
     assert!(!row.body_in_db && row.markdown.is_empty());
-    assert_eq!(row.preview.chars().count(), 1200);
+    assert!(serde_json::to_value(store.snapshot().unwrap()).unwrap()["documents"][0].get("preview").is_none());
     assert_eq!(store.read(&id).unwrap().markdown, body);
     let plan = store.prepare_search("唯一正文").unwrap();
     let location = plan.finish().pop().unwrap().location.unwrap();

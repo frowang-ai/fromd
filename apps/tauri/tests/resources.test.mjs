@@ -33,7 +33,7 @@ async function fixture(timeout=1000){
  const port={current:null,frozen:false,ready:async()=>{},waitComposition:async()=>{},capture:()=>port.current?{...port.current}:null,activate:async d=>port.current={...d},clear:()=>port.current=null}
  port.freeze=async()=>{await port.waitComposition();port.frozen=true;return()=>port.frozen=false}
  port.insertResources=async items=>{assert.equal(port.frozen,true);calls.push(port.current.id);port.current.markdown+=' '+resourceMarkdown(items)}
- const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),activate:async id=>{activeId=id;return snapshot()},update:async(id,markdown,revision)=>{Object.assign(rows.get(id),{markdown,revision});return snapshot()},rename:async()=>snapshot(),view:async()=>snapshot(),checkpoint:async()=>{},closeReady:async()=>{calls.push('close')},importResources:async()=>({cancelled:false,resources:[item]}),chooseResources:async()=>({cancelled:true})}
+ const api={list:async()=>snapshot(),read:async id=>({...rows.get(id)}),activate:async id=>{activeId=id;return snapshot()},update:async(id,markdown,revision)=>{const {markdown: _body,...doc}=Object.assign(rows.get(id),{markdown,revision});return doc},rename:async()=>snapshot(),view:async()=>null,checkpoint:async()=>{},closeReady:async()=>{calls.push('close')},importResources:async()=>({cancelled:false,resources:[item]}),chooseResources:async()=>({cancelled:true})}
  const c=new DocumentCoordinator(api,port,state,{autosaveMs:60000,resourceTimeoutMs:timeout,pickerTimeoutMs:timeout});fixtures.push(c);await c.boot()
  return {c,api,port,state,rows,calls,owner:()=>({id:port.current.id,generation:port.current.generation})}
 }

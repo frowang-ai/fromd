@@ -12,7 +12,7 @@ mod open_requests;
 mod menu_macos;
 #[cfg(any(target_os = "macos", test))]
 mod menu_routing;
-use frowd_documents::{Document, Snapshot, Store, MAX_SESSION_BYTES};
+use frowd_documents::{Document, Metadata, Snapshot, Store, MAX_SESSION_BYTES};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -90,7 +90,7 @@ async fn update_document(
     markdown: String,
     revision: i64,
     app: tauri::AppHandle,
-) -> Result<Snapshot, String> {
+) -> Result<Metadata, String> {
     with_store(app, move |store| store.update(&id, &markdown, revision)).await
 }
 #[tauri::command]
@@ -98,7 +98,7 @@ async fn rename_document(id: String, title: String, app: tauri::AppHandle) -> Re
     with_store(app, move |store| store.rename(&id, &title)).await
 }
 #[tauri::command]
-async fn set_view_state(id: String, view_state: Value, app: tauri::AppHandle) -> Result<Snapshot, String> {
+async fn set_view_state(id: String, view_state: Value, app: tauri::AppHandle) -> Result<(), String> {
     with_store(app, move |store| store.set_view(&id, view_state)).await
 }
 #[tauri::command]

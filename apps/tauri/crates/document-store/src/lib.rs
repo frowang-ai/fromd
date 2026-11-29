@@ -17,7 +17,7 @@ const MAX_DOCUMENT_BYTES: usize = 64 * 1024 * 1024;
 const RESIDENT_BODY_BYTES: usize = 256 * 1024;
 pub const MAX_SESSION_BYTES: i64 = 256 * 1024 * 1024;
 const LEGACY_RECLAIM_BYTES: i64 = 32 * 1024 * 1024;
-const META: &str = "id,title,path,revision,position,shelved,conflict,viewState,contentHash,savedHash,preview,bodyInDb";
+const META: &str = "id,title,path,revision,position,shelved,conflict,viewState,contentHash,savedHash,bodyInDb";
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -53,7 +53,6 @@ pub struct Metadata {
     pub dirty: bool,
     pub conflict: bool,
     pub view_state: Value,
-    pub preview: String,
     pub body_in_db: bool,
 }
 #[derive(Debug, Clone, Serialize)]
@@ -78,7 +77,6 @@ struct Stored {
     path: Option<String>,
     markdown: String,
     body_in_db: bool,
-    preview: String,
     saved_hash: String,
     content_hash: String,
     baseline: Option<String>,
@@ -128,7 +126,6 @@ fn meta_row(r: &Row<'_>) -> rusqlite::Result<Metadata> {
         conflict: r.get("conflict")?,
         dirty: content != saved,
         view_state: json_column(r, "viewState")?,
-        preview: r.get("preview")?,
         body_in_db: r.get("bodyInDb")?,
     })
 }
@@ -139,7 +136,6 @@ fn stored_row(r: &Row<'_>) -> rusqlite::Result<Stored> {
         path: r.get("path")?,
         markdown: r.get("markdown")?,
         body_in_db: r.get("bodyInDb")?,
-        preview: r.get("preview")?,
         saved_hash: r.get("savedHash")?,
         content_hash: r.get("contentHash")?,
         baseline: r.get("baseline")?,
@@ -190,14 +186,9 @@ fn capacity(c: &Connection, limit: i64) -> Result<()> {
     Ok(())
 }
 fn insert(c: &Connection, d: &Stored) -> Result<()> {
-    c.execute("INSERT INTO documents(id,title,path,markdown,savedHash,contentHash,baseline,bom,eol,revision,conflict,viewState,position,shelved,bodyInDb,preview) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
- params![d.id,d.title,d.path,d.markdown,d.saved_hash,d.content_hash,d.baseline,d.bom,d.eol,d.revision,d.conflict,serde_json::to_string(&d.view_state)?,d.position,d.shelved,d.body_in_db,if d.body_in_db { preview(&d.markdown) } else { &d.preview }])?;
+    c.execute("INSERT INTO documents(id,title,path,markdown,savedHash,contentHash,baseline,bom,eol,revision,conflict,viewState,position,shelved,bodyInDb) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+ params![d.id,d.title,d.path,d.markdown,d.saved_hash,d.content_hash,d.baseline,d.bom,d.eol,d.revision,d.conflict,serde_json::to_string(&d.view_state)?,d.position,d.shelved,d.body_in_db])?;
     Ok(())
-}
-fn preview(body: &str) -> &str {
-    body.char_indices()
-        .nth(1200)
-        .map_or(body, |(end, _)| &body[..end])
 }
 fn valid_body(text: &str) -> Result<()> {
     if text.len() > MAX_DOCUMENT_BYTES || text.contains('\0') {
@@ -484,10 +475,6 @@ CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,title TEXT NOT NULL,pat
                 "bodyInDb",
                 "ALTER TABLE documents ADD COLUMN bodyInDb INTEGER NOT NULL DEFAULT 1",
             ),
-            (
-                "preview",
-                "ALTER TABLE documents ADD COLUMN preview TEXT NOT NULL DEFAULT ''",
-            ),
         ] {
             if !columns.iter().any(|c| c == name) {
                 tx.execute_batch(sql)?;
@@ -507,7 +494,7 @@ CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,title TEXT NOT NULL,pat
             // Retain migrated bodies until the file is actually checked on read.
             tx.execute_batch("DROP TRIGGER IF EXISTS document_insert_size;
 DROP TRIGGER IF EXISTS document_update_size;
-UPDATE documents SET preview=substr(markdown,1,1200),size=
+UPDATE documents SET size=
   length(CAST(markdown AS BLOB))+length(CAST(title AS BLOB))+length(CAST(COALESCE(path,'') AS BLOB))+length(CAST(viewState AS BLOB))+256;
 CREATE TRIGGER document_insert_size AFTER INSERT ON documents BEGIN
   UPDATE documents SET size=CASE WHEN NEW.bodyInDb THEN length(CAST(NEW.markdown AS BLOB)) ELSE 0 END
@@ -589,10 +576,13 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
             warning: String::new(),
         })
     }
+    fn document_metadata(&self, id: &str) -> Result<Metadata> {
+        let sql = format!("SELECT {META} FROM documents WHERE id=?1");
+        Ok(self.conn.query_row(&sql, params![id], meta_row)?)
+    }
     pub fn read(&mut self, id: &str) -> Result<Document> {
         let doc = self.refresh_file(id)?;
-        let sql = format!("SELECT {META} FROM documents WHERE id=?1");
-        let metadata = self.conn.query_row(&sql, params![id], meta_row)?;
+        let metadata = self.document_metadata(id)?;
         Ok(Document {
             metadata,
             markdown: doc.markdown,
@@ -611,7 +601,6 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
             path: None,
             markdown: body.into(),
             body_in_db: true,
-            preview: String::new(),
             saved_hash: digest(""),
             content_hash: digest(body),
             baseline: None,
@@ -631,7 +620,7 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
         tx.commit()?;
         self.snapshot()
     }
-    pub fn update(&mut self, id: &str, body: &str, revision: i64) -> Result<Snapshot> {
+    pub fn update(&mut self, id: &str, body: &str, revision: i64) -> Result<Metadata> {
         valid_body(body)?;
         let (current, content_hash): (i64, String) = self
             .conn
@@ -650,19 +639,19 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
             if hash != content_hash {
                 return Err(invalid("笔记版本冲突，请保留当前内容。"));
             }
-            return self.snapshot();
+            return self.document_metadata(id);
         }
         if revision != current + 1 {
             return Err(invalid("笔记版本不连续，请重新读取元数据。"));
         }
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "UPDATE documents SET markdown=?1,contentHash=?2,revision=?3,bodyInDb=1,preview=?4 WHERE id=?5",
-            params![body, hash, revision, preview(body), id],
+            "UPDATE documents SET markdown=?1,contentHash=?2,revision=?3,bodyInDb=1 WHERE id=?4",
+            params![body, hash, revision, id],
         )?;
         capacity(&tx, self.max_bytes)?;
         tx.commit()?;
-        self.snapshot()
+        self.document_metadata(id)
     }
     pub fn rename(&mut self, id: &str, name: &str) -> Result<Snapshot> {
         if self
@@ -686,7 +675,7 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
         tx.commit()?;
         self.snapshot()
     }
-    pub fn set_view(&mut self, id: &str, view: Value) -> Result<Snapshot> {
+    pub fn set_view(&mut self, id: &str, view: Value) -> Result<()> {
         valid_view(&view)?;
         let tx = self.conn.unchecked_transaction()?;
         if tx.execute(
@@ -698,7 +687,7 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
         }
         capacity(&tx, self.max_bytes)?;
         tx.commit()?;
-        self.snapshot()
+        Ok(())
     }
     pub fn activate(&mut self, id: &str) -> Result<Snapshot> {
         self.ensure_exists(id)?;
@@ -924,7 +913,6 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
                 .to_string_lossy()
                 .into_owned(),
             path: Some(text),
-            preview: preview(&body).into(),
             markdown: if body_in_db { body } else { String::new() },
             body_in_db,
             saved_hash: hash.clone(),
@@ -1003,8 +991,8 @@ INSERT INTO settings(key,value) VALUES('version','4') ON CONFLICT(key) DO UPDATE
                 let in_db = body.len() <= RESIDENT_BODY_BYTES;
                 if changed || in_db != doc.body_in_db {
                     let tx = self.conn.unchecked_transaction()?;
-                    tx.execute("UPDATE documents SET markdown=?1,bodyInDb=?2,preview=?3,contentHash=?4,savedHash=?4,baseline=?5,bom=?6,eol=?7,revision=revision+?8,conflict=0 WHERE id=?9",
-                        params![if in_db { &body } else { "" },in_db,preview(&body),hash,disk_hash,bom,eol,changed as i64,id])?;
+                    tx.execute("UPDATE documents SET markdown=?1,bodyInDb=?2,contentHash=?3,savedHash=?3,baseline=?4,bom=?5,eol=?6,revision=revision+?7,conflict=0 WHERE id=?8",
+                        params![if in_db { &body } else { "" },in_db,hash,disk_hash,bom,eol,changed as i64,id])?;
                     capacity(&tx, self.max_bytes)?;
                     tx.commit()?;
                 }

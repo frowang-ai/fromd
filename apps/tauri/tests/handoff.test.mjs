@@ -8,7 +8,7 @@ function fixture(){
  const docs=new Map(['a','b'].map(id=>[id,{id,title:id,path:null,markdown:id,revision:0,shelved:false}]));
  let activeId='a';const state={};const snapshot=()=>({documents:[...docs.values()].map(({markdown,...d})=>({...d})),activeId});
  const port={current:null,frozen:false,ready:async()=>{},waitComposition:async()=>{},capture:()=>({...port.current,viewState:{mode:'rendered',scrollTop:0}}),activate:async d=>port.current={...d},clear:()=>port.current=null,freeze:async()=>{await port.waitComposition();port.frozen=true;return ()=>port.frozen=false}};
- const api={list:async()=>snapshot(),read:async id=>({...docs.get(id)}),update:async(id,markdown,revision)=>{Object.assign(docs.get(id),{markdown,revision});return snapshot()},rename:async(id,title)=>{docs.get(id).title=title;return snapshot()},view:async()=>snapshot(),activate:async id=>{activeId=id;return snapshot()}};
+ const api={list:async()=>snapshot(),read:async id=>({...docs.get(id)}),update:async(id,markdown,revision)=>{const {markdown: _body,...doc}=Object.assign(docs.get(id),{markdown,revision});return doc},rename:async(id,title)=>{docs.get(id).title=title;return snapshot()},view:async()=>null,activate:async id=>{activeId=id;return snapshot()}};
  const c=new DocumentCoordinator(api,port,state,{autosaveMs:60000});const f={c,api,port,docs,state};all.push(f);return f;
 }
 test('input while rename acknowledgement waits is committed before a switch',async()=>{

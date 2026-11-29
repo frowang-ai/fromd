@@ -8,8 +8,8 @@ function fixture({body='正文',path=null}={}){
  const snapshot=()=>({documents:exists?[{...row}]:[],activeId,undoRemoval:exists?null:'A'});
  const api={
  list:async()=>snapshot(),read:async()=>({...row,markdown:body}),
- create:async()=>snapshot(),update:async(id,text,revision)=>{body=text;row.revision=revision;return snapshot()},
- rename:async()=>snapshot(),view:async()=>snapshot(),
+ create:async()=>snapshot(),update:async(id,text,revision)=>{body=text;row.revision=revision;return {...row}},
+ rename:async()=>snapshot(),view:async()=>null,
  save:async()=>{calls.push('save');row.path='/synthetic/A.md';row.dirty=false;return {cancelled:false,snapshot:snapshot()}},
  remove:async(id,decision)=>{calls.push('remove:'+decision);exists=false;activeId=null;return snapshot()},
  checkpoint:async()=>{calls.push('checkpoint')},

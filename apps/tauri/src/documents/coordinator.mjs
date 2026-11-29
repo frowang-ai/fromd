@@ -79,8 +79,9 @@ export class DocumentCoordinator {
     let read;
     try { read = preloaded ?? await this.api.read(id); }
     catch(error) { this.unavailable(id, error); return; }
-    if (!preloaded) this.adoptRead(read);
-    this.buffers.set(id, { markdown: read.markdown, persisted: read.markdown, revision: read.revision });
+    if (!preloaded) this.adoptMetadata(read);
+    const savedView = this.buffers.get(id)?.savedView;
+    this.buffers.set(id, { markdown: read.markdown, persisted: read.markdown, revision: read.revision, savedView });
     this.state.markdown = read.markdown;
     const generation = ++this.generation;
     const session=this.sessions.get(id);
@@ -97,9 +98,9 @@ export class DocumentCoordinator {
       this.state.documents = this.state.documents.map(doc => doc.id === id ? { ...doc, conflict: true } : doc);
     }
   }
-  adoptRead({ id, revision, dirty, conflict, preview, bodyInDb }) {
+  adoptMetadata({ id, revision, dirty, conflict, bodyInDb }) {
     this.state.documents = this.state.documents.map(doc => doc.id === id
-      ? { ...doc, revision, dirty, conflict, preview, bodyInDb } : doc);
+      ? { ...doc, revision, dirty, conflict, bodyInDb } : doc);
   }
   capture() {
     const snapshot = this.port.capture();
@@ -141,10 +142,9 @@ export class DocumentCoordinator {
         if (markdown === buffer.persisted) break;
         // Reusing the revision after a lost acknowledgement is idempotent in SQLite.
         const revision = buffer.revision + 1;
-        const reply = await this.api.update(id, markdown, revision);
-        buffer.persisted = markdown; buffer.revision = revision;
-        const confirmed=reply.documents.find(doc=>doc.id===id);
-        if(confirmed)this.state.documents=this.state.documents.map(doc=>doc.id===id?{...doc,revision,dirty:confirmed.dirty,conflict:confirmed.conflict,preview:confirmed.preview,bodyInDb:confirmed.bodyInDb}:doc);
+        const confirmed = await this.api.update(id, markdown, revision);
+        buffer.persisted = markdown; buffer.revision = confirmed.revision;
+        this.adoptMetadata(confirmed);
         if (id === this.state.activeId) this.capture();
       }
     })();
@@ -189,13 +189,18 @@ export class DocumentCoordinator {
         if (id) await this.flushBody(id);
         await Promise.all([...this.names.keys()].map(id => this.flushName(id)));
         const snapshot = this.capture();
-        if (snapshot?.viewState && this.api.view) await this.api.view(snapshot.id, snapshot.viewState);
+        const view = JSON.stringify(snapshot?.viewState);
+        const viewBuffer = this.buffers.get(snapshot?.id);
+        if (viewBuffer && snapshot?.viewState && this.api.view && view !== viewBuffer.savedView) {
+          await this.api.view(snapshot.id, snapshot.viewState);
+          viewBuffer.savedView = view;
+        }
         // Name/view acknowledgements may take time while autosave leaves editing enabled.
         await this.port.waitComposition();
         const latest = this.capture();
         const buffer = this.buffers.get(id);
         const namesPending = [...this.names.values()].some(name => name.version !== name.ack);
-        const sameView = JSON.stringify(snapshot?.viewState) === JSON.stringify(latest?.viewState);
+        const sameView = view === JSON.stringify(latest?.viewState);
         if (id === this.state.activeId && (!buffer || buffer.markdown === buffer.persisted) && !namesPending && sameView) break;
         if (!id && !before && !namesPending) break;
       }
@@ -247,7 +252,7 @@ export class DocumentCoordinator {
       const previous=this.buffers.get(id);
       const refreshed=previous&&(previous.persisted!==read.markdown||previous.revision!==read.revision);
       if(refreshed)this.sessions.delete(id);
-      this.adoptRead(read);
+      this.adoptMetadata(read);
       const refreshedCurrent=id===this.state.activeId&&refreshed;
       if(refreshedCurrent)await this.loadActive(read);
       const match=location?findText(read.markdown,location.needle):null;
