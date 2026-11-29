@@ -272,9 +272,31 @@ fn canonical(path: &Path) -> Result<PathBuf> {
             .join(path.file_name().ok_or_else(|| invalid("文件路径无效。"))?),
     )
 }
+fn windows_path_key(path: &str) -> String {
+    let normalized = if let Some(unc) = path
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| path.strip_prefix(r"\\?\unc\"))
+    {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/')
+        {
+            rest.to_owned()
+        } else {
+            path.to_owned()
+        }
+    } else {
+        path.to_owned()
+    };
+    normalized.replace('/', r"\").to_lowercase()
+}
 fn path_key(path: &str) -> String {
     if cfg!(windows) {
-        path.to_lowercase()
+        windows_path_key(path)
     } else {
         path.into()
     }
@@ -340,11 +362,15 @@ fn encoded_body(doc: &Stored) -> Result<Cow<'_, [u8]>> {
     bytes.extend(&text.as_bytes()[start..]);
     Ok(Cow::Owned(bytes))
 }
-pub fn check_bound_path(path: &Path) -> Result<()> {
-    if path_key(&fs::canonicalize(path)?.to_string_lossy()) != path_key(&path.to_string_lossy()) {
+pub fn canonical_bound_path(path: &Path) -> Result<PathBuf> {
+    let canonical = fs::canonicalize(path)?;
+    if path_key(&canonical.to_string_lossy()) != path_key(&path.to_string_lossy()) {
         return Err(invalid("原文件路径已变化。"));
     }
-    Ok(())
+    Ok(canonical)
+}
+pub fn check_bound_path(path: &Path) -> Result<()> {
+    canonical_bound_path(path).map(|_| ())
 }
 fn same_file_bytes(path: &Path, limit: usize) -> Result<Vec<u8>> {
     check_bound_path(path)?;

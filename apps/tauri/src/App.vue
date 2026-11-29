@@ -245,19 +245,28 @@ const updateState=reactive({})
 const updater=new UpdateController(updatesApi,coordinator,updateState)
 const search=new DocumentSearch(api,state,()=>coordinator.searchLive())
 const openRequests=createOpenRequests({open:()=>coordinator.openPending(),report:error=>coordinator.report(error)})
-watch(()=>[state.activeId,state.markdown,mode.value,largeSource.value],([id,markdown,view,long],previous)=>{
+let analysisSkippedInSource=false
+function scheduleReadingAnalysis(id,markdown){
  clearTimeout(analysisTimer)
- if(id!==previous?.[0]||long)readingAnalysis.value={headings:[],wordCount:0,characterCount:0}
- if(long)return
+ analysisSkippedInSource=false
  analysisTimer=setTimeout(()=>{
   if(disposed||state.activeId!==id)return
-  if(view==='source'&&isLargeDocument(markdown||'')){
+  if(mode.value==='source'&&isLargeDocument(markdown||'')){
+   analysisSkippedInSource=true
    readingAnalysis.value={headings:[],wordCount:0,characterCount:0}
    return
   }
   readingAnalysis.value=analyzeReading(markdown||'')
  },180)
+}
+watch(()=>[state.activeId,state.markdown,largeSource.value],([id,markdown,long],previous)=>{
+ clearTimeout(analysisTimer)
+ analysisSkippedInSource=false
+ if(id!==previous?.[0]||long)readingAnalysis.value={headings:[],wordCount:0,characterCount:0}
+ if(long)return
+ scheduleReadingAnalysis(id,markdown)
 },{immediate:true})
+watch(mode,value=>{if(value==='rendered'&&analysisSkippedInSource)scheduleReadingAnalysis(state.activeId,state.markdown)})
 function updateReading(patch){const result=saveReadingPreferences({...readingPreferences.value,...patch});readingPreferences.value=result.preferences;readingError.value=result.error}
 async function openReading(){
  if(state.busy||!state.loaded)return

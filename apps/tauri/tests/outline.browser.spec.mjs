@@ -85,7 +85,9 @@ test('fresh blank paragraphs created by end clicks do not disable heading naviga
 
 test('an ambiguous stale duplicate request refreshes the outline instead of choosing a shifted index',async({page})=>{
  const markdown='# 同名\n\n第一处。\n\n# 同名\n\n第二处。\n'
- await boot(page,markdown);await page.keyboard.press('Control+/')
+ await boot(page,markdown)
+ await expect(page.locator('.outline-list button')).toHaveCount(2)
+ await page.keyboard.press('Control+/')
  const source=page.getByRole('textbox',{name:'Markdown 源码',exact:true});await expect(source).toBeVisible()
  const updated='# 同名\n\n新增。\n\n'+markdown
  const position=await source.evaluate((el,text)=>{
