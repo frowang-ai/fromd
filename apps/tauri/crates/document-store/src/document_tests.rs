@@ -491,3 +491,22 @@ fn failed_reorder_transaction_rolls_back_every_position_and_layout_revision() {
         serde_json::to_value(before).unwrap()
     );
 }
+#[test]
+fn windows_path_key_normalizes_verbatim_drive_and_unc_prefixes() {
+    assert_eq!(
+        windows_path_key(r"\\?\C:\Users\Fro\Notes\Doc.md"),
+        windows_path_key(r"c:/users/fro/notes/doc.md")
+    );
+    assert_eq!(
+        windows_path_key(r"\\?\UNC\Server\Share\Doc.md"),
+        windows_path_key(r"\\server\share\doc.md")
+    );
+    assert_ne!(
+        windows_path_key(r"\\?\Volume{1234}\Doc.md"),
+        windows_path_key(r"C:\Doc.md")
+    );
+    let dir = tempdir().unwrap();
+    let plain = dir.path().join("plain-bound.md");
+    fs::write(&plain, "# Plain\n").unwrap();
+    check_bound_path(&plain).unwrap();
+}

@@ -97,15 +97,15 @@ async function launch(profile, { pdfTarget, updateFeed, executablePath=executabl
   }
 }
 
-async function closeNormally(app) {
+async function closeNormally(app, explicitHandle = null) {
   // Send the real window-close event so the renderer flush / SQLite checkpoint
   // handshake runs before the native process exits.
   const exited = once(app.child, 'exit')
   const script = `
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class FrowdClose { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam); }'
-$taskProcess = Get-Process -Id ${app.child.pid}
-if ($taskProcess.MainWindowHandle -eq 0) { throw 'Native window handle unavailable' }
-if (-not [FrowdClose]::PostMessage($taskProcess.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Window close failed' }
+$handle = if (${explicitHandle ? `$true` : `$false`}) { [IntPtr]::new(${explicitHandle || 0}) } else { (Get-Process -Id ${app.child.pid}).MainWindowHandle }
+if ($handle -eq [IntPtr]::Zero) { throw 'Native window handle unavailable' }
+if (-not [FrowdClose]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Window close failed' }
 `
   await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true })
   await expect.poll(() => app.child.exitCode, { timeout: 15000 }).toBe(0)
@@ -290,6 +290,14 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
     await exited;await app.browser.close().catch(()=>{});app=null
     app=await launch(profile)
     await expect(source(app.page)).toHaveValue('# 原生标题栏验收\n\n正常关闭前最后输入')
+    await source(app.page).fill('# 原生标题栏验收\n\n最小化关闭前最后输入')
+    const closeHandle=(await execute('powershell.exe',['-NoProfile','-NonInteractive','-Command',`(Get-Process -Id ${app.child.pid}).MainWindowHandle.ToInt64()`],{windowsHide:true})).stdout.trim()
+    expect(Number(closeHandle)).toBeGreaterThan(0)
+    await app.page.getByRole('button',{name:'最小化窗口',exact:true}).click()
+    await expect.poll(()=>app.page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('plugin:window|is_minimized',{label:'main'}))).toBe(true)
+    await closeNormally(app, closeHandle);app=null
+    app=await launch(profile)
+    await expect(source(app.page)).toHaveValue('# 原生标题栏验收\n\n最小化关闭前最后输入')
     await closeNormally(app);app=null
   } finally {await cleanup(app)}
 })
@@ -303,12 +311,12 @@ test('native outline navigation selects and scrolls the real heading without cha
   const markdown='# 原生开始\n\n<br />\n\n'+filler+'\n## 原生精确目标\n\n'+filler
   await nameInput(page).fill('大纲原生');await nameInput(page).press('Enter')
   await setMode(page,'source');await source(page).fill(markdown);await setMode(page,'rendered')
-  const before=await page.locator('.pm-port').evaluate(el=>{const c=el.__vueParentComponent.exposed.capture();return{markdown:c.markdown,id:c.id,generation:c.generation}})
+  const before=await page.evaluate(async()=>{const s=await window.__TAURI_INTERNALS__.invoke('list_metadata');const d=await window.__TAURI_INTERNALS__.invoke('read_document',{id:s.activeId});return{markdown:d.markdown,id:s.activeId,revision:d.revision}})
   await page.getByRole('button',{name:'大纲',exact:true}).click()
   await page.getByRole('button',{name:'原生精确目标',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>{const n=getSelection()?.anchorNode,e=n?.nodeType===1?n:n?.parentElement;return e?.closest('h2')?.textContent})).toBe('原生精确目标')
-  const after=await page.locator('.pm-port').evaluate(el=>{const c=el.__vueParentComponent.exposed.capture(),host=el.querySelector('.pm-scroller'),h=el.querySelector('h2');return{markdown:c.markdown,id:c.id,generation:c.generation,scrollTop:host.scrollTop,heading:h.getBoundingClientRect().toJSON(),viewport:host.getBoundingClientRect().toJSON()}})
-  expect(after.markdown).toBe(before.markdown);expect(after.id).toBe(before.id);expect(after.generation).toBe(before.generation)
+  const after=await page.locator('.pm-port').evaluate(async el=>{const s=await window.__TAURI_INTERNALS__.invoke('list_metadata');const d=await window.__TAURI_INTERNALS__.invoke('read_document',{id:s.activeId});const host=el.querySelector('.pm-scroller'),h=el.querySelector('h2');return{markdown:d.markdown,id:s.activeId,revision:d.revision,scrollTop:host.scrollTop,heading:h.getBoundingClientRect().toJSON(),viewport:host.getBoundingClientRect().toJSON()}})
+  expect(after.markdown).toBe(before.markdown);expect(after.id).toBe(before.id);expect(after.revision).toBe(before.revision)
   expect(after.heading.top).toBeGreaterThanOrEqual(after.viewport.top-1);expect(after.heading.bottom).toBeLessThanOrEqual(after.viewport.bottom+1)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await writeFile(join(directory,'outline-native.json'),JSON.stringify({native:true,mock:false,before,after},null,2))

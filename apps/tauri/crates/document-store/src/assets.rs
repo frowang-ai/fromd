@@ -348,7 +348,8 @@ fn check_asset_path(root: &Path, path: &Path) -> Result<()> {
 }
 
 fn destination(root: &Path, rel: &Path) -> Result<PathBuf> {
-    check_bound_path(root)?;
+    let root = canonical_bound_path(root)?;
+    let root = root.as_path();
     let document_asset = asset_parts(rel).is_some();
     let mut parent = root.to_path_buf();
     for component in rel.parent().unwrap_or(Path::new("")).components() {
@@ -383,9 +384,12 @@ fn destination(root: &Path, rel: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn bound_resource_root(document: &Path) -> Result<&Path> {
-    check_bound_path(document)?;
-    document.parent().ok_or_else(|| invalid("文稿目录无效。"))
+fn bound_resource_root(document: &Path) -> Result<PathBuf> {
+    let canonical = canonical_bound_path(document)?;
+    Ok(canonical
+        .parent()
+        .ok_or_else(|| invalid("文稿目录无效。"))?
+        .to_path_buf())
 }
 /// Create-only copy: reuse identical data, never replace a different destination.
 fn write_new(path: &Path, bytes: &[u8]) -> Result<bool> {
@@ -689,7 +693,7 @@ impl Store {
             for suffix in ["", &id[..8], &id] {
                 let suffix = if suffix.is_empty() { String::new() } else { format!("-{suffix}") };
                 let name = format!("{stem}{suffix}{extension}");
-                let path = destination(dir, &Path::new(&folder).join(&name))?;
+                let path = destination(&dir, &Path::new(&folder).join(&name))?;
                 if path.exists() {
                     let metadata = fs::metadata(&path)?;
                     if !metadata.is_file() || metadata.len() != bytes.len() as u64
@@ -821,11 +825,11 @@ impl Store {
         })?);
         let root = bound_resource_root(document)?;
         if let Some((folder, _)) = asset_parts(&rel) {
-            check_asset_path(root, &root.join(folder))?;
-            check_asset_path(root, &root.join(&rel))?;
+            check_asset_path(&root, &root.join(folder))?;
+            check_asset_path(&root, &root.join(&rel))?;
         }
         let path = fs::canonicalize(root.join(rel))?;
-        if !path.starts_with(root) || !path.is_file() {
+        if !path.starts_with(&root) || !path.is_file() {
             return Err(invalid("资源越过文稿所属目录或不是文件。"));
         }
         Ok(path)

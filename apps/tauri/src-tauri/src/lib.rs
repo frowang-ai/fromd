@@ -10,6 +10,8 @@ mod pdf;
 mod open_requests;
 #[cfg(target_os = "macos")]
 mod menu_macos;
+#[cfg(any(target_os = "macos", test))]
+mod menu_routing;
 use frowd_documents::{Document, Snapshot, Store, MAX_SESSION_BYTES};
 use serde::Serialize;
 use serde_json::Value;
@@ -273,7 +275,7 @@ fn transition_close(state: &AppState, event: CloseEvent) -> Result<CloseAction, 
 fn ack_close_listener(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Result<bool, String> {
     if window.label() != "main" { return Err("只能由主窗口确认关闭监听。".into()); }
     // Atomically claim a pending request through the IPC reply, not a second event.
-    transition_close(&state, CloseEvent::ListenerReady).map(|action| action == CloseAction::RequestSave)
+    transition_close(&state, CloseEvent::ListenerReady { now: std::time::Instant::now() }).map(|action| action == CloseAction::RequestSave)
 }
 #[tauri::command]
 fn close_ready(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
@@ -385,11 +387,17 @@ pub fn run() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                let action = transition_close(&state, CloseEvent::Requested { exit: false });
+                let action = transition_close(&state, CloseEvent::Requested { exit: false, now: std::time::Instant::now() });
                 if !matches!(action, Ok(CloseAction::Allow)) {
                     api.prevent_close();
-                    if matches!(action, Ok(CloseAction::RequestSave)) && window.emit("frowd:close-requested", ()).is_err() {
-                        let _ = transition_close(&state, CloseEvent::Cancel);
+                    if matches!(action, Ok(CloseAction::RequestSave)) {
+                        #[cfg(windows)]
+                        if window.is_minimized().unwrap_or(false) {
+                            let _ = window.unminimize();
+                        }
+                        if window.emit("frowd:close-requested", ()).is_err() {
+                            let _ = transition_close(&state, CloseEvent::Cancel);
+                        }
                     }
                 }
             }
@@ -442,11 +450,17 @@ pub fn run() {
                 tauri::RunEvent::ExitRequested { api, .. } => {
                     let state = app.state::<AppState>();
                     if let Some(window) = app.get_webview_window("main") {
-                        let action = transition_close(&state, CloseEvent::Requested { exit: true });
+                        let action = transition_close(&state, CloseEvent::Requested { exit: true, now: std::time::Instant::now() });
                         if matches!(action, Ok(CloseAction::Allow)) { return; }
                         api.prevent_exit();
-                        if matches!(action, Ok(CloseAction::RequestSave)) && window.emit("frowd:close-requested", ()).is_err() {
-                            let _ = transition_close(&state, CloseEvent::Cancel);
+                        if matches!(action, Ok(CloseAction::RequestSave)) {
+                            #[cfg(windows)]
+                            if window.is_minimized().unwrap_or(false) {
+                                let _ = window.unminimize();
+                            }
+                            if window.emit("frowd:close-requested", ()).is_err() {
+                                let _ = transition_close(&state, CloseEvent::Cancel);
+                            }
                         }
                     } else if let Err(error) = lock(&state).and_then(|store| store.checkpoint().map_err(|e| e.to_string())) {
                         eprintln!("Exit checkpoint failed: {error}");
