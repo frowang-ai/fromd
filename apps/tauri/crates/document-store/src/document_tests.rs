@@ -506,7 +506,9 @@ fn windows_path_key_normalizes_verbatim_drive_and_unc_prefixes() {
         windows_path_key(r"C:\Doc.md")
     );
     let dir = tempdir().unwrap();
-    let plain = dir.path().join("plain-bound.md");
-    fs::write(&plain, "# Plain\n").unwrap();
+    let file = fs::canonicalize(dir.path()).unwrap().join("plain-bound.md");
+    fs::write(&file, "# Plain\n").unwrap();
+    let text = file.to_string_lossy();
+    let plain = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
     check_bound_path(&plain).unwrap();
 }
