@@ -1,14 +1,14 @@
 <template>
  <div ref="root" class="editor-root pm-port" aria-label="Markdown 编辑区" @dragover.capture="resourceDragOver" @drop.capture="resourceDrop">
   <div v-show="mode==='rendered'" ref="scroller" class="pm-scroller" @scroll="cancelEndClick();emit('view-change')" @pointerdown.capture="endPointerDown" @pointermove.capture="endPointerMove" @pointercancel="cancelEndClick" @dragstart.capture="cancelEndClick" @click="endBlankClick">
-   <MarkdownEditor :asset-source="assetSource" :link-modifier="linkModifier" :math-done-shortcut="mathDoneShortcut" :format-shortcut="formattingShortcut" ref="engine" link-navigation resource-import @insert-image="emit('insert-image')" @resource-paste="resourcePaste" @resource-files="resourceFiles" :resolve-image="resolveImage" :is-composing="()=>composing" @ready="onEngineReady" @session-release="onEngineRelease" @session-change="changed" @view-change="emit('view-change')" @open-link="openLink" />
+   <MarkdownEditor :asset-source="assetSource" :link-modifier="linkModifier" :math-done-shortcut="mathDoneShortcut" :format-shortcut="formattingShortcut" :auto-pair-brackets="autoPairBrackets" :auto-pair-markdown="autoPairMarkdown" :auto-pair-math="autoPairMath" :spellcheck="spellcheck" ref="engine" link-navigation resource-import @insert-image="emit('insert-image')" @resource-paste="resourcePaste" @resource-files="resourceFiles" :resolve-image="resolveImage" :is-composing="()=>composing" @ready="onEngineReady" @session-release="onEngineRelease" @session-change="changed" @view-change="emit('view-change')" @open-link="openLink" />
   </div>
-  <textarea v-show="mode==='source'" ref="source" class="markdown-source" aria-label="Markdown 源码" spellcheck="false" :wrap="largeDocument ? 'off' : 'soft'" :value="sourceText" :readonly="frozen||!owner"
+  <textarea v-show="mode==='source'" ref="source" class="markdown-source" aria-label="Markdown 源码" :spellcheck="spellcheck" :wrap="largeDocument || !sourceWordWrap ? 'off' : 'soft'" :value="sourceText" :readonly="frozen||!owner"
    @paste="sourcePaste" @beforeinput="beforeInput" @input="sourceChanged" @keydown="sourceKey" @select="emit('view-change')" @scroll="emit('view-change')" />
  </div>
 </template>
 <script setup>
-import {ref,nextTick,onMounted,onBeforeUnmount} from 'vue'
+import {ref,nextTick,onMounted,onBeforeUnmount,watch} from 'vue'
 import MarkdownEditor from '@frowang/editor'
 import {sourceOffset} from '@frowang/editor/location'
 import {resourceImageUrl} from '../documents/host.mjs'
@@ -21,7 +21,7 @@ import {matchEditorShortcut} from './shortcuts.mjs'
 import {formatSource,sourceBodyStart} from './sourceFormatting.mjs'
 import {MAX_DOCUMENT_BYTES,utf8Bytes} from '../../../../packages/editor/src/documentLimits.js'
 import {isLargeDocument} from './largeDocument.mjs'
-const props=defineProps({assetSource:Object,linkModifier:{type:String,default:'ctrl'},mathDoneShortcut:{type:String,default:'Ctrl+Enter'}})
+const props=defineProps({assetSource:Object,linkModifier:{type:String,default:'ctrl'},mathDoneShortcut:{type:String,default:'Ctrl+Enter'},defaultEditMode:{type:String,default:'rendered'},autoPairBrackets:{type:Boolean,default:true},autoPairMarkdown:{type:Boolean,default:true},autoPairMath:{type:Boolean,default:true},endBlankClick:{type:Boolean,default:true},spellcheck:{type:Boolean,default:false},sourceWordWrap:{type:Boolean,default:true},allowRemoteImages:{type:Boolean,default:true}})
 const emit=defineEmits(['change','view-change','navigation-hint','resource-files','resource-paste','insert-image'])
 const root=ref(null),engine=ref(null),scroller=ref(null),source=ref(null),sourceText=ref(''),mode=ref('rendered'),frozen=ref(false)
 const largeDocument=ref(false)
@@ -34,7 +34,7 @@ function cancelEndClick(){endClick=null}
 function primaryEndClick(event){return event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey}
 function endPointerDown(event){
  cancelEndClick()
- if(!owner||frozen.value||composing||mode.value!=='rendered'||event.isPrimary===false||!primaryEndClick(event))return
+ if(!props.endBlankClick||!owner||frozen.value||composing||mode.value!=='rendered'||event.isPrimary===false||!primaryEndClick(event))return
  const target=event.target
  if(!(target instanceof Element)||target.closest('button,a,input,textarea,[contenteditable="false"],.cm-editor,.writing-math,.writing-mermaid'))return
  const neutral=target===scroller.value||target.matches('.ProseMirror,.writing-editor,.milkdown')||target.closest('p')?.textContent===''
@@ -50,7 +50,11 @@ function endBlankClick(event){
  if(!intent||intent.owner!==owner||frozen.value||composing||mode.value!=='rendered'||!primaryEndClick(event)||event.detail!==1||Math.hypot(event.clientX-intent.x,event.clientY-intent.y)>5)return
  if(engine.value.placeEndBlank(intent.plan))event.preventDefault()
 }
-const resolveImage=src=>/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)?src:remoteImageUrl(src)??resourceImageUrl(renderDocId,src)
+function resolveImage(src){
+ if(/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src))return src
+ const remote=remoteImageUrl(src)
+ return remote?(props.allowRemoteImages?remote:null):resourceImageUrl(renderDocId,src)
+}
 async function ready(){await nextTick();await engine.value.whenReady();await engineRecovery;if(disposed)throw Error('编辑器已关闭。')}
 function owns(event){return !disposed&&owner&&event?.id===owner.id&&event.generation===owner.generation}
 function onEngineRelease(event){
@@ -110,7 +114,7 @@ async function activate(doc){
  const cached=doc.session,saved=cached?.viewState||doc.viewState
  largeDocument.value=isLargeDocument(doc.markdown)
  sessionDeferred=largeDocument.value&&!engine.value.canRestoreSession(cached?.pm)
- mode.value=sessionDeferred?'source':saved?.mode||'rendered'
+ mode.value=sessionDeferred?'source':saved?.mode||props.defaultEditMode
  sourceText.value=doc.markdown
  history=cached?.sourceHistory?.text===doc.markdown?cached.sourceHistory:sourceHistory(doc.markdown)
  sourceRange=saved?.sourceSelection||{start:0,end:0};sourceScroll=saved?.sourceScrollTop||0
@@ -150,7 +154,8 @@ function undoSource(redo){
  source.value.value=history.text;const s=result.selection||{start:history.text.length,end:history.text.length}
  sourceRange=s;source.value.setSelectionRange(s.start,s.end);emit('change',{...owner,markdown:history.text})
 }
-const sourcePairs={'$':'$','*':'*','_':'_','`':'`','~':'~','(':')','[':']','{':'}','"':'"',"'":"'"}
+const bracketPairs={'(':')','[':']','{':'}','"':'"',"'":"'"}
+const markdownPairs={'*':'*','_':'_','`':'`','~':'~'}
 function formattingShortcut(event){
  if(!owner||frozen.value||composing||event.isComposing||event.keyCode===229)return null
  return matchEditorShortcut(event,props.linkModifier==='meta')
@@ -193,7 +198,7 @@ function sourceKey(event){
   event.preventDefault();event.stopPropagation()
   return applySourceFormat(input,shortcut)
  }
- const closing=sourcePairs[event.key]
+ const closing=(props.autoPairBrackets&&bracketPairs[event.key]) || (props.autoPairMarkdown&&markdownPairs[event.key]) || (props.autoPairMath&&event.key==='$'?'$':null)
  if(event.ctrlKey||event.metaKey||event.altKey||!closing)return
  const range=sourceSelection(), text=input.value
  if(range.start>=range.end)return
@@ -388,6 +393,7 @@ function end(event){
  if(event.target===source.value)sourceChanged({target:source.value,isComposing:false})
 }
 onMounted(()=>{root.value.addEventListener('compositionstart',start);root.value.addEventListener('compositionend',end);ready().then(editable).catch(()=>{})})
+watch(()=>props.allowRemoteImages,()=>engine.value?.refreshImages())
 onBeforeUnmount(()=>{disposed=true;owner=null;root.value?.removeEventListener('compositionstart',start);root.value?.removeEventListener('compositionend',end)})
 defineExpose({largeDocument,currentOwner,revealHeading,findReplace,replaceFind,prepareFileImport,prepareResourcePaste,commitResourcePaste,insertResources,resourceDropPosition,ready,waitComposition,capture,activate,setFrozen,setMode,reveal,revealMatch,clear,focus,rememberEditableFocus,formatFromMenu})
 </script>
@@ -396,7 +402,8 @@ defineExpose({largeDocument,currentOwner,revealHeading,findReplace,replaceFind,p
 .pm-port .writing-editor .milkdown>.ProseMirror{min-height:calc(100dvh - 220px)}
 /* Skip cursor decorations before the first document block. The name dock has its own row. */
 .pm-port .writing-editor .milkdown>.ProseMirror>:nth-child(1 of :not(.ProseMirror-widget,.prosemirror-virtual-cursor)){margin-top:0}
-.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:14px 36px 108px;font:15px/1.85 var(--editor-font-mono);tab-size:4}
+.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:14px 36px 108px;font:15px/1.85 var(--editor-font-mono);tab-size:4;white-space:pre-wrap;overflow-x:auto}
+.pm-port .markdown-source[wrap="off"]{white-space:pre;overflow-x:auto}
 .pm-port .milkdown .ProseMirror .tableWrapper{overflow:visible}
 @media(max-width:760px){.pm-scroller,.pm-port .markdown-source{padding-left:22px;padding-right:22px}}
 @media print{.pm-scroller{overflow:visible;height:auto;padding-bottom:0}}

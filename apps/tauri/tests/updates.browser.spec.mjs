@@ -13,9 +13,10 @@ for(const theme of ['light','dark'])test(`manual check latest status and close (
  expect(await page.evaluate(()=>window.__FROWD_TEST_HOST__.entered.check_updates||0)).toBe(0)
  await expect(notice(page)).toHaveCount(0)
  if(theme==='dark'){
-  await page.getByRole('button',{name:'阅读设置',exact:true}).click()
+  await page.keyboard.press('Control+,')
+  await page.getByRole('tab',{name:'外观',exact:true}).click()
   await page.getByLabel('主题').selectOption('dark')
-  await page.getByRole('button',{name:'关闭阅读设置'}).click()
+  await page.getByRole('button',{name:'关闭偏好设置'}).click()
  }
  await check(page);await expect(notice(page)).toContainText('正在检查更新')
  await page.evaluate(()=>window.__FROWD_TEST_HOST__.release('check_updates'))

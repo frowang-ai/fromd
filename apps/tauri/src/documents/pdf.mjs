@@ -13,9 +13,9 @@ const printMathCss = katexCss.replace(/src:[^;}]+/g, declaration => {
   return `src:url("${data}") format("woff2")`;
 });
 
-export async function preparePdfDocument(snapshot, readImages) {
+export async function preparePdfDocument(snapshot, readImages, preferences = {}) {
   const html = await buildPdfDocument({
-    markdown: snapshot.markdown, title: snapshot.title, pageLayout: 'native',
+    markdown: snapshot.markdown, title: snapshot.title, pageLayout: 'native', pdfFontSizePt: preferences.pdfFontSizePt, pdfLineHeight: preferences.pdfLineHeight, includeFrontMatter: preferences.pdfIncludeFrontMatter !== false,
     resolveImages: references => readImages(snapshot.id, snapshot.revision, references),
   });
   const doc = new DOMParser().parseFromString(html, 'text/html');

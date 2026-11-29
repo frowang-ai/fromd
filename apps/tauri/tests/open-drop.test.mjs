@@ -181,3 +181,33 @@ test('a first launch through Open with does not add a blank page; otherwise boot
  const coordinator=new DocumentCoordinator(api,{ready:async()=>{},clear:()=>{},capture:()=>null},{},{autosaveMs:60000})
  await coordinator.boot();coordinator.dispose();assert.equal(created,1)
 })
+
+test('startup waits for the optional draft and restores history if its creation fails', async () => {
+ const previous={id:'a',title:'历史页面',markdown:'旧正文'}
+ const draft={id:'b',title:'新草稿',markdown:''}
+ for(const outcome of ['restore','pending','created','failed']){
+  const state={}, calls=[]
+  const api={
+   list:async()=>({documents:[previous],activeId:previous.id}),
+   hasPendingOpen:async()=>{calls.push('pending');return outcome==='pending'},
+   create:async title=>{
+    calls.push('create')
+    assert.equal(title,draft.title)
+    assert.equal(state.loaded,false)
+    assert.deepEqual(state.documents,[])
+    if(outcome==='failed')throw Error('无法新建草稿')
+    return {documents:[previous,draft],activeId:draft.id}
+   },
+   read:async id=>id===previous.id?previous:draft,
+  }
+  const port={ready:async()=>{},activate:async doc=>calls.push(doc.id)}
+  const coordinator=new DocumentCoordinator(api,port,state,{preferences:{
+   startupBehavior:outcome==='restore'?'restore':'newPage',defaultUntitledName:draft.title,
+  }})
+  await coordinator.boot()
+  assert.deepEqual(calls,{restore:['a'],pending:['pending','a'],created:['pending','create','b'],failed:['pending','create','a']}[outcome])
+  assert.equal(state.markdown,outcome==='created'?'':previous.markdown)
+  assert.equal(state.error,outcome==='failed'?'无法新建草稿':'')
+  coordinator.dispose()
+ }
+})

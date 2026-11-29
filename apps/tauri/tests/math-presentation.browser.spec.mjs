@@ -84,9 +84,10 @@ test('incomplete block and inline previews use quiet placeholders while keeping 
 test('dark narrow presentation keeps placeholders and editing within the document width',async({page},testInfo)=>{
  await page.setViewportSize({width:560,height:760})
  await boot(page,'$$\n\n$$\n\n正文 $x^2$。')
- await page.getByRole('button',{name:'阅读设置',exact:true}).click()
+ await page.keyboard.press('Control+,')
+ await page.getByRole('tab',{name:'外观',exact:true}).click()
  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption('dark')
- await page.getByRole('button',{name:'关闭阅读设置',exact:true}).click()
+ await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  const preview=body(page).getByRole('button',{name:'编辑行间公式',exact:true})
  await expect(preview).toHaveText('〈空公式块〉')
  const placeholder=preview.locator('.writing-math-placeholder')

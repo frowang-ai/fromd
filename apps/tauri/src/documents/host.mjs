@@ -28,7 +28,7 @@ export const documentsApi = {
   chooseResources:(id,kind)=>call('choose_resources',{id,kind}),
   search: query => call('search_documents', { query }),
   read: id => call('read_document', { id }),
-  create: () => call('create_document', { markdown: '', title: '未命名笔记' }),
+  create: (title = '未命名笔记') => call('create_document', { markdown: '', title }),
   update: (id, markdown, revision) => call('update_document', { id, markdown, revision }),
   rename: (id, title) => call('rename_document', { id, title }),
   view: (id, viewState) => call('set_view_state', { id, viewState }),
@@ -43,8 +43,8 @@ export const documentsApi = {
   hasPendingOpen: () => call('has_pending_open'),
   claimDropped: files => claimDroppedFiles(files, testHost ? { invoke: call, webview: null } : { invoke }),
   save: (id, saveAs = false) => call('save_document', { id, saveAs }),
-  exportPdf: async snapshot => {
-    const html = await preparePdfDocument(snapshot, (id, revision, references) => call('pdf_images', { id, revision, references }));
+  exportPdf: async (snapshot, preferences) => {
+    const html = await preparePdfDocument(snapshot, (id, revision, references) => call('pdf_images', { id, revision, references }), preferences);
     return call('export_pdf', { id: snapshot.id, revision: snapshot.revision, html });
   },
   remove: (id, decision) => call('remove_document', { id, decision }),

@@ -7,7 +7,7 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         &PredefinedMenuItem::about(app, Some("关于 fromd"), None)?,
         &command("checkUpdates", "检查更新…", None)?,
         &PredefinedMenuItem::separator(app)?,
-        &command("reading", "阅读设置…", Some("Cmd+,"))?,
+        &command("reading", "偏好设置…", Some("Cmd+,"))?,
         &PredefinedMenuItem::separator(app)?,
         &PredefinedMenuItem::hide(app, Some("隐藏 fromd"))?,
         &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,

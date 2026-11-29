@@ -31,6 +31,23 @@ test('save failure keeps the document and does not remove it',async()=>{
  await assert.rejects(f.c.remove('a',async()=> 'save'),/write denied/);
  assert.equal(f.state.documents.length,1);assert.deepEqual(f.calls,[]);f.c.dispose();
 });
+test('removal refreshes an external conflict after a failed save', async () => {
+ const f=fixture({path:'/synthetic/A.md'})
+ f.c.setPreferences({autoSyncMarkdown:false})
+ await f.c.boot()
+ const snapshot=await f.api.list()
+ f.api.list=async()=>snapshot
+ f.api.save=async (_id,saveAs)=>{
+  if(saveAs)return {cancelled:true}
+  snapshot.documents[0].conflict=true
+  throw Error('磁盘文件已变更')
+ }
+ await assert.rejects(f.c.remove('a',async()=> 'save'),/磁盘文件已变更/)
+ await f.c.remove('a',async doc=>{assert.equal(doc.conflict,true);return 'save'})
+ assert.equal(f.state.activeId,'a')
+ assert.deepEqual(f.calls,[])
+ f.c.dispose()
+});
 test('successful save completes before remove and then exposes undo',async()=>{
  const f=fixture();await f.c.boot();await f.c.remove('a',async()=> 'save');
  assert.deepEqual(f.calls,['save','remove:saved']);assert.equal(f.state.activeId,null);assert.equal(f.state.undoRemoval,'A');f.c.dispose();
