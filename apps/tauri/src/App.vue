@@ -106,9 +106,8 @@
           <button aria-label="关闭查找替换" @click="closeFind">×</button>
         </div>
         <div v-if="current" class="name-dock" :inert="editingLocked">
-          <label v-if="platform.os === 'macos' && !current.path" for="document-name" class="name-label">名称</label>
-          <span v-else aria-hidden="true">♧</span>
-          <input v-if="!current.path" id="document-name" :key="current.id" :data-doc-id="current.id" :value="nameDraft" aria-label="当前页面名称" placeholder="未命名笔记" :title="platform.os === 'macos' ? '编辑页面名称，无需另存为文件' : undefined"
+          <span aria-hidden="true">♧</span>
+          <input v-if="!current.path" :key="current.id" :data-doc-id="current.id" :value="nameDraft" aria-label="当前页面名称" placeholder="未命名笔记"
             @focus="nameFocus" @input="nameInput" @compositionstart="nameStart" @compositionend="nameEnd" @blur="finishName" @keydown.enter="nameEnter" />
           <span v-else class="file-name" :title="current.path">{{ current.title }}</span>
           <span class="save-state" role="status" aria-label="保存状态" :title="state.fileSyncErrors?.[current.id]">{{ saveStatus }}</span>
