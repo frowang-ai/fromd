@@ -9,9 +9,9 @@ for(const fontSize of [16,20])test(`rendered heading hierarchy never grows at a 
  const body=page.locator('.ProseMirror:visible')
  await expect(body).toBeVisible()
  if(fontSize!==16){
-  await page.getByRole('button',{name:'阅读设置',exact:true}).click()
+  await page.keyboard.press('Control+,')
   await page.getByRole('combobox',{name:'正文字号',exact:true}).selectOption(String(fontSize))
-  await page.getByRole('button',{name:'关闭阅读设置',exact:true}).click()
+  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  }
  await expect(body).toHaveCSS('font-size',`${fontSize}px`)
  const headings=await body.locator('h1,h2,h3,h4,h5,h6').evaluateAll(nodes=>nodes.map(el=>{

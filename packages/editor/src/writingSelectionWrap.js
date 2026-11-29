@@ -12,8 +12,8 @@ const change = tr => ({ handled: true, tr })
 
 // Three outcomes: ordinary input, protected refusal (no transaction), or one
 // undoable transform. Refusing unsafe wrapping must never delete the selection.
-export function planSelectionWrap(state, key) {
-  if (!wrapKeys.has(key)) return pass
+export function planSelectionWrap(state, key, { autoPairBrackets = true, autoPairMarkdown = true, autoPairMath = true } = {}) {
+  if (!wrapKeys.has(key) || key === '$' && !autoPairMath || Object.keys(pairs).includes(key) && !autoPairBrackets || ['*', '_', '`', '~'].includes(key) && !autoPairMarkdown) return pass
   const { selection, schema, doc } = state
   if (!(selection instanceof TextSelection) || selection.empty) return pass
   const { from, to, $from, $to } = selection
@@ -88,12 +88,13 @@ export function planSelectionWrap(state, key) {
   return protect
 }
 
-export function installWritingSelectionWrap(view, isComposing = () => false) {
+export function installWritingSelectionWrap(view, isComposing = () => false, options = {}) {
   const previous = view.props.handleKeyDown
   view.setProps({ handleKeyDown(editor, event) {
     if (!event.isComposing && !editor.composing && !isComposing() && editor.editable
       && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const { handled, tr } = planSelectionWrap(editor.state, event.key)
+      const currentOptions = Object.fromEntries(Object.entries(options).map(([key, value]) => [key, typeof value === 'function' ? value() : value]))
+      const { handled, tr } = planSelectionWrap(editor.state, event.key, currentOptions)
       if (handled) {
         event.preventDefault()
         if (tr?.docChanged) {

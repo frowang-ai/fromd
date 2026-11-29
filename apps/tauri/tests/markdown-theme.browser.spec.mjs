@@ -11,9 +11,9 @@ async function boot(page, content=markdown){
  await page.evaluate(()=>document.fonts.ready)
 }
 async function theme(page,value){
- await page.getByRole('button',{name:'阅读设置',exact:true}).click()
+ await page.keyboard.press('Control+,')
  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption(value)
- await page.getByRole('button',{name:'关闭阅读设置',exact:true}).click()
+ await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  await expect(page.locator('.app-shell')).toHaveAttribute('data-theme',value)
 }
 for(const mode of ['light','dark'])test(`inline code wraps within table cells and prose (${mode})`,async({page},testInfo)=>{

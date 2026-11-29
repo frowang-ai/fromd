@@ -29,8 +29,8 @@ const mixed='---\ntitle: metadata\n# YAML伪标题\n---\n\n# 开始\n\n<br />\n\
 
 test('outline distinguishes duplicate formatted Setext/ATX and quoted headings in mixed blocks',async({page})=>{
  await boot(page,mixed)
- await expect(page.locator('.outline-list button')).toHaveText(['开始','同名 标题','同名 标题','引用 code 标题'])
- await page.locator('.outline-list button').filter({hasText:'同名 标题'}).nth(1).click()
+ await expect(page.locator('.outline-list .outline-heading')).toHaveText(['开始','同名 标题','同名 标题','引用 code 标题'])
+ await page.locator('.outline-list .outline-heading').filter({hasText:'同名 标题'}).nth(1).click()
  const selected=await capture(page),second=body(page).locator('h2').filter({hasText:'同名 标题'}).nth(1)
  await visibleHeading(page,second)
  const expected=await body(page).evaluate(el=>{const c=el.closest('.pm-port').__vueParentComponent.exposed.capture();const matches=[];c.pm.state.doc.descendants((n,pos)=>{if(n.type.name==='heading'&&n.textContent==='同名 标题')matches.push(pos+1)});return matches[1]})
@@ -45,7 +45,7 @@ test('outline distinguishes duplicate formatted Setext/ATX and quoted headings i
 test('the same heading title at another level resolves to its own instance',async({page})=>{
  const markdown='# 同名\n\n'+filler+'\n### 同名\n\n'+filler
  await boot(page,markdown)
- await page.locator('.outline-list button').nth(1).click()
+ await page.locator('.outline-list .outline-heading').nth(1).click()
  expect((await capture(page)).selected).toMatchObject({type:'heading',level:3,text:'同名'})
  await visibleHeading(page,body(page).locator('h3'))
 })
@@ -56,7 +56,7 @@ test('source outline uses normalized CRLF offsets and measured textarea scrollin
  await page.keyboard.press('Control+/')
  const source=page.getByRole('textbox',{name:'Markdown 源码',exact:true});await expect(source).toBeVisible()
  const before=await source.inputValue()
- await page.locator('.outline-list button').filter({hasText:'同名 标题'}).nth(1).click()
+ await page.locator('.outline-list .outline-heading').filter({hasText:'同名 标题'}).nth(1).click()
  expect(await source.evaluate(el=>el.selectionStart)).toBe(normalized.indexOf('## 同名'))
  expect(await source.evaluate(el=>el.scrollTop)).toBeGreaterThan(500)
  const position=await source.evaluate(el=>{
@@ -86,19 +86,19 @@ test('fresh blank paragraphs created by end clicks do not disable heading naviga
 test('an ambiguous stale duplicate request refreshes the outline instead of choosing a shifted index',async({page})=>{
  const markdown='# 同名\n\n第一处。\n\n# 同名\n\n第二处。\n'
  await boot(page,markdown)
- await expect(page.locator('.outline-list button')).toHaveCount(2)
+ await expect(page.locator('.outline-list .outline-heading')).toHaveCount(2)
  await page.keyboard.press('Control+/')
  const source=page.getByRole('textbox',{name:'Markdown 源码',exact:true});await expect(source).toBeVisible()
  const updated='# 同名\n\n新增。\n\n'+markdown
  const position=await source.evaluate((el,text)=>{
-  const oldSecond=document.querySelectorAll('.outline-list button')[1]
+  const oldSecond=document.querySelectorAll('.outline-list .outline-heading')[1]
   el.value=text;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}))
   const caret=el.selectionStart;oldSecond.dispatchEvent(new MouseEvent('click',{bubbles:true}));return caret
  },updated)
  await expect(page.getByRole('alert')).toContainText('大纲已更新')
  expect(await source.evaluate(el=>el.selectionStart)).toBe(position)
- await expect(page.locator('.outline-list button')).toHaveCount(3)
- await page.locator('.outline-list button').nth(2).click()
+ await expect(page.locator('.outline-list .outline-heading')).toHaveCount(3)
+ await page.locator('.outline-list .outline-heading').nth(2).click()
  expect(await source.evaluate(el=>el.selectionStart)).toBe(updated.lastIndexOf('# 同名'))
  await expect(page.getByRole('alert')).toHaveCount(0)
 })
@@ -111,7 +111,7 @@ test('outline refreshes source positions after body edits and ignores a request 
  await expect.poll(async()=> (await capture(page)).selected.text).toBe('之后目标')
  expect((await capture(page)).markdown).toBe(edited)
  await page.evaluate(()=>{
-  const target=[...document.querySelectorAll('.outline-list button')].find(el=>el.textContent==='之后目标')
+  const target=[...document.querySelectorAll('.outline-list .outline-heading')].find(el=>el.textContent==='之后目标')
   document.querySelector('[data-tab-id="b"] .tab-title').dispatchEvent(new MouseEvent('click',{bubbles:true}))
   target.dispatchEvent(new MouseEvent('click',{bubbles:true}))
  })

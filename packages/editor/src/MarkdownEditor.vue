@@ -6,7 +6,7 @@
   </div>
 </template>
 <script setup>
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { Crepe } from '@milkdown/crepe'
 import * as core from '@milkdown/kit/core'
 import { createTimer } from '@milkdown/kit/ctx'
@@ -54,7 +54,7 @@ import './writingLists.css'
 import './writingTextStyles.css'
 import './writingMarkdownExtensions.css'
 
-const props = defineProps({ modelValue: { type: String, default: '' }, resolveImage: { type: Function, default: null }, isComposing: { type: Function, default: null }, formatShortcut: { type: Function, default: null }, linkNavigation: Boolean, resourceImport: Boolean, assetSource: Object, linkModifier: { type: String, default: 'ctrl' }, mathDoneShortcut: { type: String, default: 'Ctrl+Enter' } })
+const props = defineProps({ modelValue: { type: String, default: '' }, resolveImage: { type: Function, default: null }, isComposing: { type: Function, default: null }, formatShortcut: { type: Function, default: null }, linkNavigation: Boolean, resourceImport: Boolean, assetSource: Object, linkModifier: { type: String, default: 'ctrl' }, mathDoneShortcut: { type: String, default: 'Ctrl+Enter' }, autoPairBrackets: { type: Boolean, default: true }, autoPairMarkdown: { type: Boolean, default: true }, autoPairMath: { type: Boolean, default: true }, spellcheck: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue', 'ready', 'session-change', 'session-release', 'open-link', 'view-change', 'resource-files', 'resource-paste', 'insert-image'])
 const root = ref(null), loading = ref(true), error = ref('')
 const editorId = crypto.randomUUID()
@@ -63,6 +63,7 @@ let activeSession = null, sessionResolver = null, allPlugins, switching = false,
 let resolveReady, disposeLinks
 let copiedAssets
 const initialized = new Promise(resolve => { resolveReady = resolve })
+watch(() => props.spellcheck, value => { if (created) view()?.dom.setAttribute('spellcheck', String(value)) })
 const view = () => editor?.editor.action(ctx => ctx.get(core.editorViewCtx))
 
 function imageAttributes(source, attrs) {
@@ -461,7 +462,7 @@ onMounted(async () => {
     installFrontMatterView(view(), message => { error.value = message })
     installWritingListViews(view())
     installWritingListKeys(view())
-    installWritingSelectionWrap(view(), () => props.isComposing?.() || false)
+    installWritingSelectionWrap(view(), () => props.isComposing?.() || false, { autoPairBrackets: () => props.autoPairBrackets, autoPairMarkdown: () => props.autoPairMarkdown, autoPairMath: () => props.autoPairMath })
     const previousKeydown = v.props.handleKeyDown
     v.setProps({ handleKeyDown(editorView, event) {
       if (event.target === editorView.dom && canFormatWriting(editorView)) {
@@ -506,6 +507,7 @@ onMounted(async () => {
     view().dom.setAttribute('role', 'textbox')
     view().dom.setAttribute('aria-label', 'Markdown 正文')
     view().dom.setAttribute('aria-multiline', 'true')
+    view().dom.setAttribute('spellcheck', String(props.spellcheck))
     emit('ready', true); resolveReady(true)
   } catch (cause) {
     logWritingEvent('editor-error', { editorId, errorType: cause instanceof TypeError ? 'TypeError' : 'Error' })

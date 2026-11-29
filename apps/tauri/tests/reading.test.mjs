@@ -39,18 +39,26 @@ test('statistics and heading labels retain punctuation without mutating preview 
 })
 
 test('preferences preserve Tauri defaults and only persist allowlisted values', () => {
-  assert.deepEqual(DEFAULT_READING_PREFERENCES, {fontSize:16,width:860,theme:'light'})
-  assert.deepEqual(normalizeReadingPreferences({fontSize:99,width:'720',theme:'invalid'}), DEFAULT_READING_PREFERENCES)
+  assert.equal(DEFAULT_READING_PREFERENCES.fontSize, 16)
+  assert.equal(DEFAULT_READING_PREFERENCES.width, 860)
+  assert.equal(DEFAULT_READING_PREFERENCES.theme, 'light')
+  assert.equal(DEFAULT_READING_PREFERENCES.autoSyncMarkdown, true)
+  assert.equal(DEFAULT_READING_PREFERENCES.defaultEditMode, 'rendered')
+  assert.deepEqual(normalizeReadingPreferences({fontSize:99,width:'bad',theme:'invalid'}), DEFAULT_READING_PREFERENCES)
+  const migrated = normalizeReadingPreferences({fontSize:15,width:960,theme:'dark',defaultUntitledName:'  新页面  ',defaultZoom:55,autoSyncMarkdown:false,codeTabSize:2,pdfIncludeFrontMatter:false})
+  assert.deepEqual({fontSize:migrated.fontSize,width:migrated.width,theme:migrated.theme,defaultUntitledName:migrated.defaultUntitledName,defaultZoom:migrated.defaultZoom,autoSyncMarkdown:migrated.autoSyncMarkdown,codeTabSize:migrated.codeTabSize,pdfIncludeFrontMatter:migrated.pdfIncludeFrontMatter},{fontSize:15,width:960,theme:'dark',defaultUntitledName:'新页面',defaultZoom:55,autoSyncMarkdown:false,codeTabSize:2,pdfIncludeFrontMatter:false})
   let stored
   const storage = {getItem: () => stored, setItem: (key,value) => {assert.equal(key,'frowd.tauri.reading-preferences.v1');stored=value}}
   assert.deepEqual(loadReadingPreferences(storage).preferences, DEFAULT_READING_PREFERENCES)
   const preferences = {fontSize:20,width:1080,theme:'system'}
   assert.equal(saveReadingPreferences({...preferences,markdown:'private'},storage).error,'')
-  assert.deepEqual(JSON.parse(stored),preferences)
-  assert.deepEqual(loadReadingPreferences(storage).preferences,preferences)
+  const normalized = normalizeReadingPreferences(preferences)
+  assert.deepEqual(JSON.parse(stored),normalized)
+  assert.deepEqual(loadReadingPreferences(storage).preferences,normalized)
   assert.equal(resolvedReadingTheme(preferences,true),'dark')
   assert.equal(resolvedReadingTheme(preferences,false),'light')
-  assert.deepEqual(readingStyle(preferences), {'--reading-font-size':'20px','--reading-column-width':'1080px'})
+  assert.equal(readingStyle(preferences)['--reading-font-size'], '20px')
+  assert.equal(readingStyle(preferences)['--reading-column-width'], '1080px')
 })
 
 test('unavailable or corrupt settings fall back or retain the current selection with feedback', () => {

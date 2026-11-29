@@ -124,11 +124,11 @@ test('exit waits for acknowledged text and checkpoint with editor frozen',async(
 test('outline positions duplicate headings independently and follows the current document',async({page})=>{
  const markdown='# 标题\n\n## 重复\n\n'+Array.from({length:100},(_,i)=>'第 '+i+' 行\n').join('\n')+'\n## 重复\n\n第二段';
  await boot(page,{markdown});await page.getByRole('button',{name:'大纲',exact:true}).click();
- await expect(page.locator('.outline-list button')).toHaveCount(3);
- await page.locator('.outline-list button').last().click();
+ await expect(page.locator('.outline-list .outline-heading')).toHaveCount(3);
+ await page.locator('.outline-list .outline-heading').last().click();
  await expect.poll(()=>page.locator('.pm-scroller').evaluate(el=>el.scrollTop)).toBeGreaterThan(800);
  await page.locator('.tab-title').filter({hasText:'公式推导'}).click();await expect(page.locator('.tab.selected')).toContainText('公式推导');
- await expect(page.locator('.outline-list button')).toHaveText(['第二篇']);
+ await expect(page.locator('.outline-list .outline-heading')).toHaveText(['第二篇']);
 });
 test('narrow viewport opens a drawer and closes it after selecting a page',async({page})=>{
  await page.setViewportSize({width:540,height:820});await boot(page);

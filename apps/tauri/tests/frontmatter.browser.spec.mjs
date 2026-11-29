@@ -274,14 +274,14 @@ test('YAML light/dark layout, body navigation and complete PDF stay literal and 
   await expect(page.locator('.writing-frontmatter img,.writing-frontmatter .katex')).toHaveCount(0)
   await page.locator('.ProseMirror > p').click()
   for (const theme of ['light', 'dark']) {
-    await page.getByRole('button', { name: '阅读设置', exact: true }).click()
+    await page.keyboard.press('Control+,')
     await page.getByRole('combobox', { name: '主题', exact: true }).selectOption(theme)
-    await page.getByRole('button', { name: '关闭阅读设置', exact: true }).click()
+    await page.getByRole('button', { name: '关闭偏好设置', exact: true }).click()
     await expect(page.locator('.writing-frontmatter-block')).toHaveCSS('background-color', theme === 'light' ? 'rgb(247, 246, 243)' : 'rgb(38, 38, 40)')
     await page.screenshot({ path: testInfo.outputPath(`yaml-${theme}.png`), fullPage: true })
   }
   await page.getByRole('button', { name: '大纲', exact: true }).click()
-  await expect(page.locator('.outline-list button')).toHaveText(['Agent Memory'])
+  await expect(page.locator('.outline-list .outline-heading')).toHaveText(['Agent Memory'])
   await page.getByRole('button', { name: 'Agent Memory', exact: true }).click()
   expect(await page.locator('.pm-port').evaluate(el => el.__vueParentComponent.exposed.capture().pm.state.selection.$from.parent.type.name)).toBe('heading')
   const found = await page.locator('.pm-port').evaluate(el => {

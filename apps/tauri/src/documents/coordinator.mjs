@@ -4,13 +4,15 @@ const isMarkdownFile = path => /\.(?:md|markdown)$/i.test(path ?? '');
 
 /** frowd document ownership and persistence. Editor buffers are not a second store. */
 export class DocumentCoordinator {
-  constructor(api, port, state, { autosaveMs = 220, fileSyncMs = 900, resourceTimeoutMs = 15000, pickerTimeoutMs = 120000 } = {}) {
+  constructor(api, port, state, { autosaveMs = 220, fileSyncMs = 900, resourceTimeoutMs = 15000, pickerTimeoutMs = 120000, preferences = {} } = {}) {
     this.api = api; this.port = port; this.state = state; this.autosaveMs = autosaveMs; this.resourceTimeoutMs=resourceTimeoutMs;this.pickerTimeoutMs=pickerTimeoutMs;
     this.fileSyncMs = fileSyncMs;
+    this.preferences = { autoSyncMarkdown: true, startupBehavior: 'restore', defaultUntitledName: '未命名笔记', ...preferences };
     this.buffers = new Map(); this.saves = new Map(); this.names = new Map(); this.nameSaves = new Map();
     this.sessions = new Map(); this.timers = new Map(); this.tail = Promise.resolve(); this.generation = 0; this.disposed = false;
     Object.assign(state, { documents: [], activeId: null, markdown: '', busy: false, loaded: false, error: '', pageError: '', saveState: '草稿已暂存', syncingId: null, fileSyncErrors: {}, importReport: null, undoRemoval: null, removalSequence: 0, layoutRevision: 0 });
   }
+  setPreferences(preferences = {}) { this.preferences = { ...this.preferences, ...preferences }; }
   metadata(snapshot, selection = false) {
     this.state.documents = snapshot.documents.map(doc => {
       const name = this.names.get(doc.id);
@@ -46,15 +48,23 @@ export class DocumentCoordinator {
     await this.port.ready();
     let snapshot = await this.api.list();
     // A cold start with native paths opens those files without adding a draft.
+    let createdStartupPage = false;
     if (!snapshot.documents.length) {
       const opening = await this.api.hasPendingOpen?.().catch(() => false);
-      if (!opening) snapshot = await this.api.create();
+      if (!opening) snapshot = await this.api.create(this.preferences.defaultUntitledName);
+    } else {
+      const opening = await this.api.hasPendingOpen?.().catch(() => false);
+      createdStartupPage = !opening && this.preferences.startupBehavior === 'newPage';
     }
     this.metadata(snapshot, true);
     this.state.pageLoading = Boolean(snapshot.activeId);
     this.state.loaded = true;
     try { await this.loadActive(); }
     finally { this.state.pageLoading = false; }
+    if (createdStartupPage) {
+      this.metadata(await this.api.create(this.preferences.defaultUntitledName), true);
+      await this.loadActive();
+    }
   }
   async searchLive() {
     await this.port.waitComposition();
@@ -104,7 +114,7 @@ export class DocumentCoordinator {
     if (id !== this.state.activeId || generation !== this.generation || !this.buffers.has(id)) return;
     this.buffers.get(id).markdown = markdown; this.state.markdown = markdown; this.state.saveState = '保存中…';
     this.schedule('body', () => this.flush());
-    if (isMarkdownFile(this.current()?.path)) {
+    if (this.preferences.autoSyncMarkdown && isMarkdownFile(this.current()?.path)) {
       this.schedule('sync:' + id, () => {
         const next = this.tail.catch(() => {}).then(async () => {
           if (this.terminal || this.disposed || this.timers.has('sync:' + id) || this.state.activeId !== id) return;
@@ -216,6 +226,7 @@ export class DocumentCoordinator {
   }
   async flushAndSync(ids = this.state.documents.map(doc => doc.id)) {
     await this.flush();
+    if (!this.preferences.autoSyncMarkdown) return;
     for (const id of new Set(ids)) await this.syncFile(id);
   }
   activate(id, location = null) {
@@ -249,7 +260,7 @@ export class DocumentCoordinator {
   }
   create() {
     return this.run(async () => {
-      await this.flushAndSync([this.state.activeId]); this.metadata(await this.api.create(), true); await this.loadActive();
+      await this.flushAndSync([this.state.activeId]); this.metadata(await this.api.create(this.preferences.defaultUntitledName), true); await this.loadActive();
     });
   }
   layout(action, id) {
@@ -347,7 +358,7 @@ export class DocumentCoordinator {
       if (!buffer) throw Error('请先打开可用的页面。');
       // Copy identity/body/title/revision while this command owns the frozen
       // editor. Neither a queued page switch nor an autosave can change the job.
-      return this.api.exportPdf({ id: doc.id, title: doc.title, markdown: buffer.markdown, revision: buffer.revision });
+      return this.api.exportPdf({ id: doc.id, title: doc.title, markdown: buffer.markdown, revision: buffer.revision }, this.preferences);
     });
   }
   findTarget(target, query, checkContent = false, matchCase = false) {

@@ -4,7 +4,6 @@
     <div class="brand"><img src="./assets/icon.png" alt="" /><span>fromd</span><small v-if="previewWindow">开发预览</small></div>
     <slot v-if="!platform.nativeMenu" name="menu" />
     <span class="window-document">{{ title || 'fromd' }}</span>
-    <slot />
     <div v-if="platform.customControls" class="window-controls">
       <button aria-label="最小化窗口" title="最小化" @click="act(minimizeWindow)">−</button>
       <button :aria-label="maximized ? '还原窗口' : '最大化窗口'" :title="maximized ? '还原' : '最大化'" @click="act(toggleMaximizeWindow)">{{ maximized ? '❐' : '□' }}</button>

@@ -11,6 +11,7 @@
           <button :disabled="!current || state.busy || !state.loaded" @click="executeCommand('exportPdf')">导出 PDF…</button>
           <button :disabled="!current || state.busy" @click="executeCommand('insertImage')">插入图片… <kbd>{{ shortcutLabel('insertImage') }}</kbd></button>
           <button :disabled="!current || state.busy" @click="executeCommand('insertAttachment')">插入附件…</button>
+          <button :disabled="state.busy || !state.loaded" @click="executeCommand('reading')">偏好设置… <kbd>{{ shortcutLabel('reading') }}</kbd></button>
           <button :disabled="!state.loaded" @click="executeCommand('checkUpdates')">检查更新…</button>
           <button :disabled="state.busy || !state.loaded || (!current && platform.os !== 'macos')" @click="executeCommand('collapse')">收起当前页面 <kbd>{{ shortcutLabel('collapse') }}</kbd></button>
           <button :disabled="!current" @click="executeCommand('remove')">移除当前页面</button>
@@ -33,10 +34,9 @@
           <button :disabled="zoom <= 50" @click="executeCommand('zoomOut')">缩小 <kbd>{{ shortcutLabel('zoomOut') }}</kbd></button>
           <button @click="executeCommand('zoomReset')">实际大小（{{ zoom }}%） <kbd>{{ shortcutLabel('zoomReset') }}</kbd></button>
           <button @click="executeCommand('sidebar')">{{ sidebarOpen ? '隐藏' : '显示' }}工作栏</button>
-          <button :disabled="state.busy || !state.loaded" @click="executeCommand('reading')">阅读设置… <kbd>{{ shortcutLabel('reading') }}</kbd></button>
+          <button :disabled="state.busy || !state.loaded" @click="executeCommand('reading')">偏好设置… <kbd>{{ shortcutLabel('reading') }}</kbd></button>
         </div></details>
       </nav></template>
-      <button ref="readingButton" class="reading-button" :disabled="state.busy || !state.loaded" :aria-expanded="readingOpen" aria-label="阅读设置" @click="openReading">阅读</button>
     </WindowChrome>
 
     <div class="workspace">
@@ -75,7 +75,10 @@
           </section>
         </template>
         <section v-else class="outline-list" aria-label="当前文稿大纲">
-          <button v-for="heading in outline" :key="heading.start" :disabled="state.busy" :style="{paddingLeft: (10 + 12 * (heading.level - 1)) + 'px'}" @click="reveal(heading)">{{ heading.title }}</button>
+          <div v-for="heading in outline" :key="heading.start" class="outline-row">
+            <button v-if="readingPreferences.outlineFoldable && heading.hasChildren" class="outline-fold" :aria-label="(heading.collapsed ? '展开 ' : '折叠 ') + heading.title" @click.stop="toggleOutline(heading)">{{ heading.collapsed ? '▸' : '▾' }}</button>
+            <button class="outline-heading" :disabled="state.busy" :style="{paddingLeft: (readingPreferences.outlineFoldable && heading.hasChildren ? 0 : 18) + 12 * (heading.level - 1) + 'px'}" @click="reveal(heading)">{{ heading.title }}</button>
+          </div>
           <p v-if="!outline.length" class="empty-list">{{ largeSource ? '长文源码模式下暂停生成大纲' : '当前文稿没有标题' }}</p>
         </section>
         <div class="sidebar-footer">{{ state.documents.length }} 个页面 · {{ shelved.length }} 个已收起</div>
@@ -91,7 +94,10 @@
             </div>
           </div>
           <button class="new-tab" aria-label="新建页面" :disabled="state.busy || !state.loaded" @click="action(() => coordinator.create())">＋</button>
-          <button v-if="platform.nativeMenu" ref="readingButton" class="reading-button" :disabled="state.busy || !state.loaded" :aria-expanded="readingOpen" aria-label="阅读设置" :title="'阅读设置（' + shortcutLabel('reading') + '）'" @click="openReading">阅读</button>
+          <div class="mode-switch" role="group" aria-label="编辑模式">
+            <button :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'rendered'" :title="'正文（' + shortcutLabel('source') + '）'" @click="executeCommand('rendered')">正文</button>
+            <button :disabled="!current || state.busy || !state.loaded" :aria-pressed="mode === 'source'" :title="'源码（' + shortcutLabel('source') + '）'" @click="executeCommand('sourceMode')">源码</button>
+          </div>
         </div>
 
         <div v-if="state.error" class="error-notice" role="alert"><span>{{ state.error }}</span><button aria-label="关闭错误提示" @click="state.error = ''">×</button></div>
@@ -112,10 +118,10 @@
           <span v-else class="file-name" :title="current.path">{{ current.title }}</span>
           <span class="save-state" role="status" aria-label="保存状态" :title="state.fileSyncErrors?.[current.id]">{{ saveStatus }}</span>
           <span v-if="largeSource" class="writing-count" role="status">长文源码模式</span>
-          <span v-else-if="!state.pageError" class="writing-count" role="status" aria-label="字数统计" title="汉字、假名和韩文逐字，英文和数字按词；含代码和公式源码，不含文首元数据。字符数不含空白。">{{ readingAnalysis.wordCount }} 字词 · {{ readingAnalysis.characterCount }} 字符</span>
+          <span v-else-if="!state.pageError && readingPreferences.showWordCount" class="writing-count" role="status" aria-label="字数统计" title="汉字、假名和韩文逐字，英文和数字按词；含代码和公式源码，不含文首元数据。字符数不含空白。">{{ readingPreferences.wordCountFormat === 'chars' ? readingAnalysis.characterCount + ' 字符' : readingPreferences.wordCountFormat === 'words' ? readingAnalysis.wordCount + ' 字词' : readingAnalysis.wordCount + ' 字词 · ' + readingAnalysis.characterCount + ' 字符' }}</span>
         </div>
         <div class="editor-panel" :class="{ empty: !current, 'open-drop-target': openHover === 'panel' }">
-          <ProseMirrorPort :asset-source="current?.path ? { id: current.id, path: current.path } : null" :link-modifier="platform.linkModifier" :math-done-shortcut="platform.os === 'macos' ? '⌘Enter' : 'Ctrl+Enter'" ref="editor" v-show="current && !state.pageError" @insert-image="executeCommand('insertImage')" @resource-paste="pasteResource($event)" @resource-files="insertResource($event)" @change="coordinator.changed($event)" @view-change="scheduleView" @navigation-hint="state.error=$event" />
+          <ProseMirrorPort :asset-source="current?.path ? { id: current.id, path: current.path } : null" :link-modifier="platform.linkModifier" :math-done-shortcut="platform.os === 'macos' ? '⌘Enter' : 'Ctrl+Enter'" :default-edit-mode="readingPreferences.defaultEditMode" :auto-pair-brackets="readingPreferences.autoPairBrackets" :auto-pair-markdown="readingPreferences.autoPairMarkdown" :auto-pair-math="readingPreferences.autoPairMath" :end-blank-click="readingPreferences.endBlankClick" :spellcheck="readingPreferences.spellcheck" :source-word-wrap="readingPreferences.sourceWordWrap" :allow-remote-images="readingPreferences.allowRemoteImages" ref="editor" v-show="current && !state.pageError" @insert-image="executeCommand('insertImage')" @resource-paste="pasteResource($event)" @resource-files="insertResource($event)" @change="coordinator.changed($event)" @view-change="scheduleView" @navigation-hint="state.error=$event" />
           <div v-if="state.pageError" class="loading-state" role="alert">{{ state.pageError }} <button @click="selectPage(current.id)">重试</button></div>
           <div v-if="state.loaded && !current" class="empty-desktop"><span>所有页面已收起</span><button @click="action(() => coordinator.create())">新建页面</button></div>
           <div v-if="!state.loaded || state.pageLoading" class="loading-state" role="status">{{ state.loaded ? '正在读取正文…' : '正在恢复页面…' }}</div>
@@ -124,7 +130,7 @@
     </div>
 
     <UpdateNotice :state="updateState" :raised="Boolean(state.undoRemoval && !undoDismissed)" :document-busy="state.busy" @update="updater.update()" @retry="updater.retry()" @close="updater.dismiss()" />
-    <ReadingSettings v-if="readingOpen" ref="readingPanel" :preferences="readingPreferences" :error="readingError" @change="updateReading" @close="closeReading" />
+    <ReadingSettings v-if="readingOpen" ref="readingPanel" :preferences="readingPreferences" :error="readingError" @change="updateReading" @reset="resetReading" @command="executeCommand" @close="closeReading" />
       <div v-if="contextDocument" ref="contextMenu" class="page-context" role="menu" :style="{left:contextPosition.x+'px',top:contextPosition.y+'px'}" :aria-label="'页面操作 ' + contextDocument.title" @keydown="contextKey">
         <span class="context-title">{{ contextDocument.title }}</span>
         <button role="menuitem" v-if="!contextDocument.path" @click="focusName(contextPage)">改名</button>
@@ -161,7 +167,7 @@ import ReadingSettings from './reading/ReadingSettings.vue'
 import {analyzeReading} from './reading/analysis.mjs'
 import {isLargeDocument} from './editor/largeDocument.mjs'
 import {formatMenu,formatMenuCommands} from './editor/formatMenu.mjs'
-import {loadReadingPreferences,saveReadingPreferences,resolvedReadingTheme,readingStyle} from './reading/preferences.mjs'
+import {DEFAULT_READING_PREFERENCES,loadReadingPreferences,saveReadingPreferences,resolvedReadingTheme,readingStyle} from './reading/preferences.mjs'
 import './reading/reading.css'
 import './reading/markdown-theme.css'
 import {nativeWindow,setPageZoom} from './window.mjs'
@@ -180,7 +186,7 @@ const contextMenu=ref(null),contextPosition=reactive({x:0,y:0}),zoom=ref(100)
 let contextOrigin=null,contextRequest=0,zoomTimer,zoomFlight=false,zoomApplied=100
 const nameDraft=ref(''),nameComposing=ref(false),nameEditingId=ref(null),narrow=ref(false)
 const initialReading=loadReadingPreferences()
-const readingPreferences=ref(initialReading.preferences),readingError=ref(initialReading.error),readingOpen=ref(false),readingPanel=ref(null),readingButton=ref(null)
+const readingPreferences=ref(initialReading.preferences),readingError=ref(initialReading.error),readingOpen=ref(false),readingPanel=ref(null)
 const readingAnalysis=ref({headings:[],wordCount:0,characterCount:0})
 const themeMedia=matchMedia('(prefers-color-scheme: dark)'),systemDark=ref(themeMedia.matches)
 const readingTheme=computed(()=>resolvedReadingTheme(readingPreferences.value,systemDark.value))
@@ -212,7 +218,22 @@ const opened=computed(()=>state.documents?.filter(d=>!d.shelved)||[])
 const shelved=computed(()=>state.documents?.filter(d=>d.shelved)||[])
 const matches=docs=>docs.filter(d=>d.title.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))
 const filteredOpened=computed(()=>matches(opened.value)),filteredShelved=computed(()=>matches(shelved.value))
-const outline=computed(()=>readingAnalysis.value.headings)
+const collapsedOutline=reactive(new Set())
+const outline=computed(()=>{
+ const headings=readingAnalysis.value.headings
+ if(!readingPreferences.value.outlineFoldable)return headings.map(heading=>({...heading,hasChildren:false,collapsed:false}))
+ const result=[]
+ let hiddenLevel=Infinity
+ headings.forEach((heading,index)=>{
+   if(heading.level<=hiddenLevel)hiddenLevel=Infinity
+   if(hiddenLevel!==Infinity)return
+   const hasChildren=headings[index+1]?.level>heading.level
+   const item={...heading,hasChildren,collapsed:collapsedOutline.has(heading.start)}
+   result.push(item)
+   if(item.collapsed)hiddenLevel=heading.level
+ })
+ return result
+})
 const contextDocument=computed(()=>state.documents?.find(d=>d.id===contextPage.value))
 const api={...documentsApi,shelve:async id=>{
  const snapshot=await documentsApi.shelve(id)
@@ -239,7 +260,7 @@ const port={
  revealMatch:location=>editor.value.revealMatch(location),
  freeze:async()=>{await waitAllComposition();editor.value.setFrozen(true);editingLocked.value=true;return()=>{editor.value?.setFrozen(false);editingLocked.value=false}}
 }
-const coordinator=new DocumentCoordinator(api,port,state)
+const coordinator=new DocumentCoordinator(api,port,state,{ preferences: readingPreferences.value })
 const updateState=reactive({})
 const updater=new UpdateController(updatesApi,coordinator,updateState)
 const search=new DocumentSearch(api,state,()=>coordinator.searchLive())
@@ -266,7 +287,9 @@ watch(()=>[state.activeId,state.markdown,largeSource.value],([id,markdown,long],
  scheduleReadingAnalysis(id,markdown)
 },{immediate:true})
 watch(mode,value=>{if(value==='rendered'&&analysisSkippedInSource)scheduleReadingAnalysis(state.activeId,state.markdown)})
-function updateReading(patch){const result=saveReadingPreferences({...readingPreferences.value,...patch});readingPreferences.value=result.preferences;readingError.value=result.error}
+function updateReading(patch){const result=saveReadingPreferences({...readingPreferences.value,...patch});readingPreferences.value=result.preferences;readingError.value=result.error;coordinator.setPreferences?.(readingPreferences.value);if(Object.hasOwn(patch,'defaultZoom')){zoom.value=readingPreferences.value.defaultZoom;applyZoom()}if(Object.hasOwn(patch,'startupSidebarOpen'))sidebarOpen.value=readingPreferences.value.startupSidebarOpen;if(Object.hasOwn(patch,'startupSidebarMode'))sidebarMode.value=readingPreferences.value.startupSidebarMode}
+function toggleOutline(heading){if(collapsedOutline.has(heading.start))collapsedOutline.delete(heading.start);else collapsedOutline.add(heading.start)}
+function resetReading(){const result=saveReadingPreferences(DEFAULT_READING_PREFERENCES);readingPreferences.value=result.preferences;readingError.value=result.error;coordinator.setPreferences?.(readingPreferences.value);zoom.value=readingPreferences.value.defaultZoom;sidebarOpen.value=readingPreferences.value.startupSidebarOpen&&!narrow.value;sidebarMode.value=readingPreferences.value.startupSidebarMode;applyZoom()}
 async function openReading(){
  if(state.busy||!state.loaded)return
  closeMenus()
@@ -276,7 +299,7 @@ async function openReading(){
  readingOpen.value=true
  await nextTick();readingPanel.value?.focus()
 }
-function closeReading(){readingOpen.value=false;readingButton.value?.focus()}
+function closeReading(){readingOpen.value=false}
 let searchTimer
 watch(()=>[query.value,state.markdown,state.loaded,state.documents.map(d=>[d.id,d.title,d.revision,d.shelved].join(':')).join('|')],()=>{
  clearTimeout(searchTimer)
@@ -477,7 +500,7 @@ function dropRejection(area,event){
 function guardExternalFileDrag(event){
  if(!externalFileDrag(event.dataTransfer))return
  const area=areaOf(event)
- if(OPEN_AREAS.has(area)){
+ if(OPEN_AREAS.has(area)&&readingPreferences.value.dropOpenEnabled){
   // File names are unknown while hovering; the type is checked on drop.
   event.preventDefault();event.stopPropagation()
   if(event.dataTransfer)event.dataTransfer.dropEffect='copy'
@@ -491,7 +514,8 @@ function guardExternalFileDrop(event){
  if(!externalFileDrag(event.dataTransfer))return
  const area=areaOf(event)
  hideDragFeedback()
- if(OPEN_AREAS.has(area)){event.preventDefault();event.stopPropagation();openDroppedFiles(event.dataTransfer);return}
+ if(OPEN_AREAS.has(area)&&readingPreferences.value.dropOpenEnabled){event.preventDefault();event.stopPropagation();openDroppedFiles(event.dataTransfer);return}
+ if(OPEN_AREAS.has(area)&&!readingPreferences.value.dropOpenEnabled){event.preventDefault();event.stopPropagation();state.error='拖入打开已关闭，请使用 文件 → 打开…';return}
  if(bodyAccepts(area,event))return
  event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='none'
  // The editor port explains its own (source/busy) refusal if a drop gets there.
@@ -550,7 +574,7 @@ function nameEnter(event){if(event.isComposing||nameComposing.value||event.keyCo
 async function focusName(id){contextPage.value=null;await selectPage(id);await nextTick();const input=document.querySelector('.name-dock input');input?.focus();input?.select()}
 function reveal(heading){
  const displayed=outline.value
- if(!displayed.includes(heading))return
+ if(!displayed.some(item=>item.start===heading.start))return
  const owner=editor.value?.currentOwner?.()
  return action(async()=>{
   let navigated=false
@@ -637,10 +661,10 @@ function executeFormatMenu(shortcut){
 }
 async function openLink(event){const detail=event.detail;if(!current.value||detail.id&&detail.id!==current.value.id)return;try{await openDocumentLink(current.value.id,detail.href)}catch(e){coordinator.report(e)}}
 onMounted(async()=>{
- narrow.value=media.matches;sidebarOpen.value=!narrow.value;media.addEventListener('change',resize)
+ narrow.value=media.matches;sidebarOpen.value=readingPreferences.value.startupSidebarOpen&&!narrow.value;sidebarMode.value=readingPreferences.value.startupSidebarMode;zoom.value=readingPreferences.value.defaultZoom;media.addEventListener('change',resize)
  themeMedia.addEventListener('change',themeChanged)
  window.addEventListener('pointerdown',outsideMenus,true);window.addEventListener('wheel',zoomWheel,{capture:true,passive:false});window.addEventListener('resize',contextResize)
- if(nativeWindow)setPageZoom(100).catch(error=>coordinator.report(error))
+ if(nativeWindow)setPageZoom(zoom.value).then(()=>{zoomApplied=zoom.value}).catch(error=>coordinator.report(error))
  if(platform.nativeMenu)menuDispose=await onHostMenuCommand(executeCommand)
  window.addEventListener('focusin',rememberEditableFocus,true);window.addEventListener('compositionstart',globalStart,true);window.addEventListener('compositionend',globalEnd,true);window.addEventListener('keydown',shortcut,true);window.addEventListener('frowd:open-link',openLink)
  try{openDispose=await onHostOpenRequest(()=>openRequests.request())}catch(error){coordinator.report(error)}

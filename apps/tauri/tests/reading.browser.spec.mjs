@@ -13,8 +13,7 @@ async function boot(page,markdown){
   await expect(page.locator('.loading-state')).toHaveCount(0)
 }
 async function settings(page){
-  const button=page.getByRole('button',{name:'阅读设置',exact:true})
-  if(await button.getAttribute('aria-expanded')!=='true')await button.click()
+  await page.keyboard.press('Control+,')
   await expect(setting(page,'正文字号')).toBeVisible()
 }
 async function sourceMode(page){await page.keyboard.press('Control+/');await expect(source(page)).toBeVisible()}
@@ -28,17 +27,17 @@ test('outline preserves the workbar, excludes metadata and code, and locates rep
   await expect(page.locator('.sidebar-switch button')).toHaveText(['页面','大纲'])
   await page.locator('.sidebar-switch').getByRole('button',{name:'大纲',exact:true}).click()
   const outline=page.getByRole('region',{name:'当前文稿大纲'})
-  await expect(outline.getByRole('button')).toHaveText(['开始','同名','同名'])
-  await outline.getByRole('button',{name:'同名',exact:true}).nth(1).click()
+  await expect(outline.locator('.outline-heading')).toHaveText(['开始','同名','同名'])
+  await outline.locator('.outline-heading').filter({hasText:'同名'}).nth(1).click()
   await expect.poll(()=>page.evaluate(()=>{
     const h=window.getSelection()?.anchorNode?.parentElement?.closest('h2')
     return [...document.querySelectorAll('.ProseMirror h2')].filter(node=>node.textContent==='同名').indexOf(h)
   })).toBe(1)
   await sourceMode(page)
-  await outline.getByRole('button',{name:'同名',exact:true}).nth(0).click()
+  await outline.locator('.outline-heading').filter({hasText:'同名'}).nth(0).click()
   await expect(source(page)).toBeFocused()
   expect(await source(page).evaluate(input=>input.selectionStart)).toBe(markdown.indexOf('同名'))
-  await outline.getByRole('button',{name:'同名',exact:true}).nth(1).click()
+  await outline.locator('.outline-heading').filter({hasText:'同名'}).nth(1).click()
   expect(await source(page).evaluate(input=>input.selectionStart)).toBe(markdown.lastIndexOf('## 同名'))
   await expect(source(page)).toHaveValue(markdown)
 })
@@ -76,9 +75,9 @@ test('reading preferences preserve initial appearance, survive reload and report
   await expect(setting(page,'正文宽度')).toHaveValue('720')
   await page.evaluate(()=>{Storage.prototype.setItem=function(){throw Error('synthetic storage failure')}})
   await setting(page,'正文字号').selectOption('18')
-  await expect(page.getByRole('dialog',{name:'阅读设置'}).getByRole('alert')).toContainText('保存失败')
+  await expect(page.getByRole('dialog',{name:'偏好设置'}).getByRole('alert')).toContainText('保存失败')
   await expect(body(page)).toHaveCSS('font-size','18px')
-  await page.getByRole('button',{name:'关闭阅读设置',exact:true}).click()
+  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
   await sourceMode(page)
   await expect(source(page)).toHaveCSS('font-size','18px')
   await expect(source(page)).toHaveValue('# 设置\n\n保留正文')
@@ -100,7 +99,7 @@ test('dark code/math are readable, system changes are live and print retains def
   await settings(page)
   await setting(page,'主题').selectOption('dark')
   await setting(page,'正文字号').selectOption('20')
-  await page.getByRole('button',{name:'关闭阅读设置',exact:true}).click()
+  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
   await expect(page.locator('.app-shell')).toHaveAttribute('data-theme','dark')
   await expectContrast(page.locator('.milkdown-code-block .cm-editor'))
   await page.locator('.writing-math-block .writing-math-preview').click()
@@ -113,7 +112,7 @@ test('dark code/math are readable, system changes are live and print retains def
   await page.emulateMedia({media:'print'})
   await expect(body(page)).toHaveCSS('font-size','16px')
   await expect(page.locator('.pm-scroller > .writing-editor')).toHaveCSS('max-width','860px')
-  await expect(page.getByRole('dialog',{name:'阅读设置'})).toBeHidden()
+  await expect(page.getByRole('dialog',{name:'偏好设置'})).toBeHidden()
 })
 
 test('narrow window keeps the floating name, count and settings usable and separates find/settings',async({page},testInfo)=>{
@@ -125,11 +124,11 @@ test('narrow window keeps the floating name, count and settings usable and separ
   await settings(page)
   await expect(page.getByRole('dialog',{name:'当前文档查找替换'})).toHaveCount(0)
   await setting(page,'正文字号').selectOption('20');await setting(page,'正文宽度').selectOption('1080')
-  for(const locator of [count(page),page.getByRole('textbox',{name:'当前页面名称'}),page.getByRole('dialog',{name:'阅读设置'})]){
+  for(const locator of [count(page),page.getByRole('textbox',{name:'当前页面名称'}),page.getByRole('dialog',{name:'偏好设置'})]){
     const box=await locator.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(560);expect(box.y+box.height).toBeLessThanOrEqual(720)
   }
   await page.screenshot({path:testInfo.outputPath('narrow-reading.png')})
   await page.keyboard.press('Control+f')
-  await expect(page.getByRole('dialog',{name:'阅读设置'})).toHaveCount(0)
+  await expect(page.getByRole('dialog',{name:'偏好设置'})).toHaveCount(0)
   await expect(page.getByRole('dialog',{name:'当前文档查找替换'})).toBeVisible()
 })

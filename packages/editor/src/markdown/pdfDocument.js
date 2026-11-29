@@ -6,7 +6,7 @@ const pdfCss = `
   :root { --editor-font-text: -apple-system, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --editor-font-mono: "SF Mono", Menlo, Monaco, Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #eeece8; color: #242321; }
-  .markdown-body { width: 210mm; margin: 24px auto; padding: 18mm; background: white; box-shadow: 0 2px 12px #0001; font: 11pt/1.75 var(--editor-font-text); overflow-wrap: anywhere; }
+  .markdown-body { width: 210mm; margin: 24px auto; padding: 18mm; background: white; box-shadow: 0 2px 12px #0001; font: var(--pdf-font-size, 11pt)/var(--pdf-line-height, 1.75) var(--editor-font-text); overflow-wrap: anywhere; }
   h1, h2, h3, h4, h5, h6 { font-family: var(--editor-font-text); line-height: 1.4; break-after: avoid; margin: 1.3em 0 .65em; }
   h1 { font-size: 20pt; } h2 { font-size: 16pt; } h3 { font-size: 13pt; }
   .markdown-body > :first-child { margin-top: 0; }
@@ -42,14 +42,14 @@ const pdfCss = `
 
 // Build the complete sanitized document, never copy the editor's lazy DOM.
 // Resources are embedded by the caller; PDF workers must not fetch user URLs.
-export async function buildPdfDocument({ markdown, title = '文档', resolveImage, resolveImages, pageLayout = 'css' }) {
+export async function buildPdfDocument({ markdown, title = '文档', resolveImage, resolveImages, pageLayout = 'css', pdfFontSizePt = 11, pdfLineHeight = 1.75 }) {
   if (!['css', 'native'].includes(pageLayout)) throw Error('Unknown PDF page layout owner');
   const doc = document.implementation.createHTMLDocument(title)
   doc.documentElement.lang = 'zh-CN'
   // Exactly one owner supplies paper size/margins. Browser/Electron consumers
   // retain CSS A4/18mm; native printers supply them through their print settings.
   const pageCss = pageLayout === 'css' ? '@page { size: A4; margin: 18mm; }' : '';
-  const style = doc.createElement('style'); style.textContent = pageCss + pdfCss + extensionCss; doc.head.append(style)
+  const style = doc.createElement('style'); style.textContent = `:root { --pdf-font-size: ${pdfFontSizePt}pt; --pdf-line-height: ${pdfLineHeight}; }` + pageCss + pdfCss + extensionCss; doc.head.append(style)
   const article = doc.createElement('article'); article.className = 'markdown-body'
   const template = doc.createElement('template')
   template.innerHTML = renderMarkdown(markdown, { allowRemoteImages: true, allowSvgData: Boolean(resolveImages) })
