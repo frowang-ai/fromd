@@ -51,12 +51,12 @@
   .app-shell[data-platform=macos] .row-close,
   .app-shell[data-platform=macos] .row-more { width: 25px; min-height: 28px; }
   .app-shell[data-platform=macos] .tabbar { min-height: 44px; padding: 5px 12px; gap: 8px; }
-  .app-shell[data-platform=macos] .tabs { flex: 1; }
+  .app-shell[data-platform=macos] .tabs:empty { display: none; }
   .app-shell[data-platform=macos] .tab { border-radius: 6px; padding: 2px 6px 2px 9px; }
   .app-shell[data-platform=macos] .tab-title { font-size: 13px; min-width: 0; }
   .app-shell[data-platform=macos] .workbar-toggle,
   .app-shell[data-platform=macos] .new-tab { flex-shrink: 0; min-width: 28px; min-height: 30px; }
-  .app-shell[data-platform=macos] .tabbar > .reading-button { display: block; font-size: 12px; min-height: 30px; padding: 5px 10px; }
+  .app-shell[data-platform=macos] .tabbar > .reading-button { display: block; margin-left: auto; font-size: 12px; min-height: 30px; padding: 5px 10px; }
   .app-shell[data-platform=macos] .name-dock {
     align-self: stretch;
     margin: 0 20px;
