@@ -5,7 +5,7 @@ use block2::RcBlock;
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly, MainThreadMarker, AnyThread, Message, rc::Retained, runtime::{AnyObject, ProtocolObject}};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString, NSError, NSSize, NSURL};
 use objc2_app_kit::{NSPrintInfo, NSPrintOperation, NSPrintSaveJob, NSPrintJobSavingURL, NSPrintingPaginationMode, NSPaperOrientation, NSWindow};
-use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKContentWorld, WKWebView};
 use std::{cell::RefCell, ffi::c_void};
 use tokio::sync::oneshot;
 
@@ -54,14 +54,17 @@ async fn script(worker: &WebviewWindow) -> Result<String, String> {
     let (sender, receiver) = oneshot::channel();
     let reply = Arc::new(Mutex::new(Some(sender)));
     worker.with_webview(move |platform| unsafe {
-        let _mtm = MainThreadMarker::new().expect("with_webview must run on main thread");
+        let mtm = MainThreadMarker::new().expect("with_webview must run on main thread");
         let view = &*platform.inner().cast::<WKWebView>();
         let callback = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             let result = if !error.is_null() { Err("PDF 就绪探测失败。".to_owned()) }
                 else { value.as_ref().and_then(|v| v.downcast_ref::<NSString>()).map(|v| v.to_string()).ok_or_else(|| "PDF 就绪探测返回无效值。".to_owned()) };
             if let Some(sender) = reply.lock().unwrap().take() { let _ = sender.send(result); }
         });
-        view.evaluateJavaScript_completionHandler(&NSString::from_str(READINESS), Some(&callback));
+        let world = WKContentWorld::defaultClientWorld(mtm);
+        view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(READINESS), None, &world, Some(&callback),
+        );
     }).map_err(|e| e.to_string())?;
     tokio::time::timeout(Duration::from_secs(5), receiver).await
         .map_err(|_| "PDF 渲染响应超时。")?.map_err(|_| "PDF 渲染窗口已关闭。")?
