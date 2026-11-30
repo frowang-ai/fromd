@@ -25,12 +25,12 @@
   .preferences-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--reading-border); }
   .preferences-header button { padding: 0 5px; font-size: 22px; }
   .preferences-layout { min-height: 0; flex: 1; display: flex; }
-  .preferences-sidebar { width: 190px; flex: 0 0 190px; padding: 14px 10px; overflow-y: auto; background: var(--reading-surface); border-right: 1px solid var(--reading-border); }
-  .preferences-sidebar input, .preferences-content select, .preferences-content input[type=text], .preferences-content input:not([type]) { width: 100%; border: 1px solid var(--reading-border); border-radius: 4px; padding: 7px 8px; background: var(--reading-background); color: var(--reading-text); font: inherit; }
+  .preferences-sidebar { width: 190px; flex: 0 0 190px; padding: 14px 10px; overflow-y: auto; background: var(--reading-surface); border-right: 1px solid var(--reading-border); scrollbar-width: thin; scrollbar-color: var(--reading-border) transparent; }
+  .preferences-sidebar input, .preferences-content input[type=text], .preferences-content input:not([type]) { width: 100%; border: 1px solid var(--reading-border); border-radius: 4px; padding: 7px 8px; background: var(--reading-background); color: var(--reading-text); font: inherit; }
   .preferences-tabs { display: grid; gap: 3px; margin-top: 14px; }
   .preferences-tabs button { padding: 9px 10px; text-align: left; border-radius: 4px; font-size: 12px; }
   .preferences-tabs button.active, .preferences-tabs button:hover { background: var(--reading-selected); color: var(--reading-text); }
-  .preferences-content { min-width: 0; flex: 1; overflow: auto; padding: 22px 26px; }
+  .preferences-content { min-width: 0; flex: 1; overflow: auto; padding: 22px 26px; scrollbar-width: thin; scrollbar-color: var(--reading-border) transparent; }
   .preference-group h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
   .preference-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 230px); align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--reading-border) 65%, transparent); font-size: 12px; }
   .preference-row label { display: grid; gap: 4px; }
@@ -38,12 +38,15 @@
   .preference-row small { display: block; color: var(--reading-muted); font-size: 11px; line-height: 1.5; }
   .preference-info-row small { margin-top: 4px; }
   .preference-description { grid-column: 1 / -1; margin-top: -12px; }
-  .preference-row input[type=checkbox] { justify-self: end; width: 34px; height: 18px; accent-color: var(--reading-accent); }
+  .preference-row input[type=checkbox] { appearance: none; justify-self: end; width: 36px; height: 20px; margin: 0; border: 1px solid var(--reading-border); border-radius: 999px; background: var(--reading-surface); cursor: pointer; position: relative; transition: background-color .16s ease, border-color .16s ease; }
+  .preference-row input[type=checkbox]::after { content: ''; position: absolute; width: 14px; height: 14px; top: 2px; left: 2px; border-radius: 50%; background: var(--reading-muted); transition: transform .16s ease, background-color .16s ease; }
+  .preference-row input[type=checkbox]:checked { border-color: var(--reading-accent); background: var(--reading-accent); }
+  .preference-row input[type=checkbox]:checked::after { background: var(--reading-background); transform: translateX(16px); }
+  .preference-row input[type=checkbox]:focus-visible { outline: 2px solid var(--reading-accent); outline-offset: 2px; }
   .preferences-empty { color: var(--reading-muted); font-size: 12px; }
   .reset-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
   .preference-action { justify-self: end; border: 1px solid var(--reading-border); border-radius: 4px; padding: 7px 9px; }
   .preference-action:hover, .reset-actions .primary { background: var(--reading-selected); }
-  .reading-settings select:focus-visible { outline: 2px solid var(--reading-accent); outline-offset: 2px; }
   .reading-settings-error { margin: 0; color: var(--reading-warning); font-size: 12px; line-height: 1.5; }
 
   :root[data-reading-theme=dark] { background: #202723; color: #dce5dc; }

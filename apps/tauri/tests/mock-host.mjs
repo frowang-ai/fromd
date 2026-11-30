@@ -1,4 +1,10 @@
 // Test-only in-memory native IPC double. It is never imported by the application.
+export async function selectPreference(page, name, value) {
+ const trigger = page.getByRole('combobox', {name, exact: true})
+ await trigger.click()
+ await page.getByRole('listbox', {name, exact: true}).locator(`[role="option"][data-value="${String(value)}"]`).click()
+}
+
 export function installMockHost(options = {}) {
  // Tests use Windows bindings by default. Explicit testPlatform overrides still apply.
  Object.defineProperty(navigator, 'platform', {value:'Win32', configurable:true});

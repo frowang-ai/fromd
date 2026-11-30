@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { selectPreference } from './mock-host.mjs'
 
 const execute = promisify(execFile)
 const root = fileURLToPath(new URL('../../../', import.meta.url))
@@ -181,8 +182,8 @@ test('native update verifies download, refuses bad hash and spawn, preserves IME
   await expect(body(page)).toBeVisible()
   await page.keyboard.press('Control+,')
   await page.getByRole('tab',{name:'外观',exact:true}).click()
-  await page.getByRole('combobox',{name:'正文字号',exact:true}).selectOption('20')
-  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption('dark')
+  await selectPreference(page,'正文字号','20')
+  await selectPreference(page,'主题','dark')
   await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
   await closeNormally(app);app=null
   app=await launch(profile,{updateFeed:feed});page=app.page
@@ -521,9 +522,9 @@ test('native reading preferences and Setext outline survive restart in an isolat
     const originalCount = await count.textContent()
     await page.keyboard.press('Control+,')
     await page.getByRole('tab',{name:'外观',exact:true}).click()
-    await page.getByRole('combobox', { name: '正文字号', exact: true }).selectOption('20')
-    await page.getByRole('combobox', { name: '正文宽度', exact: true }).selectOption('720')
-    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption('dark')
+    await selectPreference(page,'正文字号','20')
+    await selectPreference(page,'正文宽度','720')
+    await selectPreference(page,'主题','dark')
     await page.getByRole('button', { name: '关闭偏好设置', exact: true }).click()
     await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark')
     await expect(body(page)).toHaveCSS('font-size', '20px')
@@ -537,8 +538,8 @@ test('native reading preferences and Setext outline survive restart in an isolat
     await expect(page.getByRole('status', { name: '字数统计', exact: true })).toHaveText(originalCount)
     await page.keyboard.press('Control+,')
     await page.getByRole('tab',{name:'外观',exact:true}).click()
-    await expect(page.getByRole('combobox', { name: '正文宽度', exact: true })).toHaveValue('720')
-    await expect(page.getByRole('combobox', { name: '主题', exact: true })).toHaveValue('dark')
+    await expect(page.getByRole('combobox', { name: '正文宽度', exact: true })).toHaveAttribute('data-value','720')
+    await expect(page.getByRole('combobox', { name: '主题', exact: true })).toHaveAttribute('data-value','dark')
     await page.screenshot({ path: info.outputPath('native-reading-dark.png') })
     await closeNormally(app)
     app = null
