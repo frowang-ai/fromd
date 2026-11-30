@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {installMockHost} from './mock-host.mjs'
+import {installMockHost,selectPreference} from './mock-host.mjs'
 import {inlineCodeWrapMarkdown, measureInlineCodeWrap, expectInlineCodeWrap} from '../../../tests/fixtures/writing-inline-code-wrap.mjs'
 
 const markdown='# SoloMD 风格排版\n\n正文使用系统无衬线字体，保留 **重点**、*强调*、[示例链接](https://example.com/) 和 `inline_code`。\n\n### 三级标题\n\n#### 四级标题\n\n> 引用使用浅色背景，正文保持清楚的层次。\n\n- 列表第一项\n- 列表第二项\n- [ ] 合成待办\n\n| 项目 | 状态 |\n| --- | --- |\n| 字体与颜色 | 统一 |\n| 编辑与保存 | 保留 |\n\n```js\nconst answer = "hello"; // comment\nconsole.log(answer);\n```\n\n正文公式 $x^2$。\n\n$$\nE=mc^2\n$$\n\n---\n\n最后一段。'
@@ -13,7 +13,7 @@ async function boot(page, content=markdown){
 async function theme(page,value){
  await page.keyboard.press('Control+,')
  await page.getByRole('tab',{name:'外观',exact:true}).click()
- await page.getByRole('combobox',{name:'主题',exact:true}).selectOption(value)
+ await selectPreference(page,'主题',value)
  await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  await expect(page.locator('.app-shell')).toHaveAttribute('data-theme',value)
 }

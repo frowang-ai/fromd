@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {installMockHost} from './mock-host.mjs'
+import {installMockHost,selectPreference} from './mock-host.mjs'
 async function boot(page,options={},query=''){
  await page.addInitScript(installMockHost,options)
  await page.goto('/?testHost=1'+query)
@@ -15,7 +15,7 @@ for(const theme of ['light','dark'])test(`manual check latest status and close (
  if(theme==='dark'){
   await page.keyboard.press('Control+,')
   await page.getByRole('tab',{name:'外观',exact:true}).click()
-  await page.getByLabel('主题').selectOption('dark')
+  await selectPreference(page,'主题','dark')
   await page.getByRole('button',{name:'关闭偏好设置'}).click()
  }
  await check(page);await expect(notice(page)).toContainText('正在检查更新')

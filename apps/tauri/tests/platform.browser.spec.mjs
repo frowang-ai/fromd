@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {installMockHost} from './mock-host.mjs'
+import {installMockHost,selectPreference} from './mock-host.mjs'
 async function boot(page,platform,{native=false,markdown='[网页](https://example.com/)\n\n$$\nx^2\n$$\n',documents}={}){
  await page.addInitScript(installMockHost,{markdown,documents})
  await page.goto(`/?testHost=1&testPlatform=${platform}${native?'&testNativeChrome=1':''}`)
@@ -102,9 +102,9 @@ for(const [width,height] of [[1280,820],[1440,900],[560,720],[360,640]]){
   await page.screenshot({path:testInfo.outputPath(`macos-${width}x${height}.png`)})
   await page.evaluate(()=>window.__FROWD_TEST_HOST__.menuCommand('reading'))
   await page.getByRole('tab',{name:'外观',exact:true}).click()
-  await page.getByRole('combobox',{name:'正文字号',exact:true}).selectOption('18')
-  await page.getByRole('combobox',{name:'正文宽度',exact:true}).selectOption('720')
-  await page.getByRole('combobox',{name:'主题',exact:true}).selectOption('dark')
+  await selectPreference(page,'正文字号','18')
+  await selectPreference(page,'正文宽度','720')
+  await selectPreference(page,'主题','dark')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog',{name:'偏好设置'})).toBeHidden()
   await expect(page.locator('.ProseMirror:visible')).toHaveCSS('font-size','18px')

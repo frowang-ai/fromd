@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {installMockHost} from './mock-host.mjs'
+import {installMockHost,selectPreference} from './mock-host.mjs'
 
 const markdown='# 一级标题\n\n## 二级标题\n\n### 三级标题\n\n#### 四级标题\n\n##### 五级标题\n\n###### 六级标题\n\n普通正文。'
 for(const fontSize of [16,20])test(`rendered heading hierarchy never grows at a deeper level (${fontSize}px body)`,async({page},testInfo)=>{
@@ -11,7 +11,7 @@ for(const fontSize of [16,20])test(`rendered heading hierarchy never grows at a 
  if(fontSize!==16){
   await page.keyboard.press('Control+,')
   await page.getByRole('tab',{name:'外观',exact:true}).click()
-  await page.getByRole('combobox',{name:'正文字号',exact:true}).selectOption(String(fontSize))
+  await selectPreference(page,'正文字号',String(fontSize))
   await page.getByRole('button',{name:'关闭偏好设置',exact:true}).click()
  }
  await expect(body).toHaveCSS('font-size',`${fontSize}px`)

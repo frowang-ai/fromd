@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { installMockHost } from './mock-host.mjs';
+import { installMockHost, selectPreference } from './mock-host.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const pdfModule = '/@fs/' + fileURLToPath(new URL('../../../packages/editor/src/markdown/pdfDocument.js', import.meta.url)).replaceAll('\\', '/');
@@ -214,8 +214,8 @@ test('PDF preferences keep body rules when hiding YAML and emit the chosen typog
   await expect(page.locator('.ProseMirror:visible')).toBeVisible()
   await page.keyboard.press('Control+,')
   await page.getByRole('tab', { name: '导出', exact: true }).click()
-  await page.getByRole('combobox', { name: 'PDF 正文字号', exact: true }).selectOption('12')
-  await page.getByRole('combobox', { name: 'PDF 段落行距', exact: true }).selectOption('1.6')
+  await selectPreference(page, 'PDF 正文字号', '12')
+  await selectPreference(page, 'PDF 段落行距', '1.6')
   await page.getByRole('switch', { name: '导出文首 YAML Front Matter' }).uncheck()
   await page.keyboard.press('Escape')
   await page.getByText('文件', { exact: true }).click()

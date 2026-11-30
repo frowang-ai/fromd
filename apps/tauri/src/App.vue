@@ -164,6 +164,7 @@ import {OPEN_AREAS,classifyDrop,dropArea,externalFileDrag,openDropMessages,skipp
 import UpdateNotice from './updates/UpdateNotice.vue'
 import {UpdateController} from './updates/controller.mjs'
 import ReadingSettings from './reading/ReadingSettings.vue'
+import { dismissOpenAppSelect } from './ui/appSelectState.mjs'
 import {analyzeReading} from './reading/analysis.mjs'
 import {isLargeDocument} from './editor/largeDocument.mjs'
 import {formatMenu,formatMenuCommands} from './editor/formatMenu.mjs'
@@ -624,7 +625,7 @@ function rememberEditableFocus(event){editor.value?.rememberEditableFocus(event.
 function resize(){narrow.value=media.matches;if(narrow.value)sidebarOpen.value=false}
 function shortcut(event){
  if(event.isComposing||event.keyCode===229||globalComposing||removalDialog.value)return
- if(event.key==='Escape'){if(contextPage.value){event.preventDefault();event.stopPropagation();closeContext(true);return}if(readingOpen.value){event.preventDefault();closeReading();return}if(findState.open){event.preventDefault();closeFind();return}closeMenus();if(narrow.value)sidebarOpen.value=false}
+ if(event.key==='Escape'){if(contextPage.value){event.preventDefault();event.stopPropagation();closeContext(true);return}if(dismissOpenAppSelect()){event.preventDefault();event.stopPropagation();return}if(readingOpen.value){event.preventDefault();closeReading();return}if(findState.open){event.preventDefault();closeFind();return}closeMenus();if(narrow.value)sidebarOpen.value=false}
  const command=matchCommand(event,platform)
  if(!command)return
  // AppKit owns registered accelerators; Ctrl+Tab is DOM-only on both platforms.
