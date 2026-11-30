@@ -6,11 +6,11 @@ import {join} from 'node:path'
 import {checkMacosArtifact as validateMacosArtifact,checkDocumentTypes,checkMacosSignature,licenseFiles,machoArchitecture,macosDocumentTypes} from '../apps/tauri/scripts/check-macos-artifact.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const json=async name=>JSON.parse(await readFile(join(root,name),'utf8'))
-test('platform overlays preserve the complete shared main window, 0.5.7 version and stable identity',async()=>{
+test('platform overlays preserve the complete shared main window, 0.5.8 version and stable identity',async()=>{
  const base=await json('apps/tauri/src-tauri/tauri.conf.json')
  const win=await json('apps/tauri/src-tauri/tauri.windows.conf.json')
  const mac=await json('apps/tauri/src-tauri/tauri.macos.conf.json')
- assert.equal(base.version,'0.5.7')
+ assert.equal(base.version,'0.5.8')
  assert.equal(base.productName,'fromd')
  assert.equal(base.identifier,'com.frowang.frowd.tauri.v1')
  assert.equal(base.mainBinaryName,'frowd-tauri')
@@ -18,7 +18,7 @@ test('platform overlays preserve the complete shared main window, 0.5.7 version 
  assert.equal(base.bundle.shortDescription,'fromd Markdown editor')
  assert.equal(win.bundle.windows.nsis.startMenuFolder,'fromd')
  assert.equal((await json('apps/tauri/package.json')).version,base.version)
- assert.match(await readFile(join(root,'apps/tauri/src-tauri/Cargo.toml'),'utf8'),/version = "0\.5\.7"/)
+ assert.match(await readFile(join(root,'apps/tauri/src-tauri/Cargo.toml'),'utf8'),/version = "0\.5\.8"/)
  for(const overlay of [win,mac]){
   assert.equal(overlay.productName,'fromd')
   assert.equal(overlay.app.windows.length,1)
@@ -106,7 +106,7 @@ test('Mach-O validates thin and both-endian FAT slices including architecture me
  const unsupported=macho('aarch64');unsupported.writeUInt32LE(99,8);assert.throws(()=>machoArchitecture(unsupported),/subtype/)
 })
 const documentTypes='<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeExtensions</key><array><string>md</string><string>markdown</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string></dict><dict><key>CFBundleTypeExtensions</key><array><string>txt</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string></dict></array>'
-const plist=(version='0.5.7',id='com.frowang.frowd.tauri.v1',minimum='11.0')=>`<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleName</key><string>fromd</string><key>CFBundleExecutable</key><string>frowd-tauri</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleIdentifier</key><string>${id}</string><key>LSMinimumSystemVersion</key><string>${minimum}</string>${documentTypes}</dict></plist>`
+const plist=(version='0.5.8',id='com.frowang.frowd.tauri.v1',minimum='11.0')=>`<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleName</key><string>fromd</string><key>CFBundleExecutable</key><string>frowd-tauri</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleIdentifier</key><string>${id}</string><key>LSMinimumSystemVersion</key><string>${minimum}</string>${documentTypes}</dict></plist>`
 test('macOS signature verification rejects invalid signatures and tool errors without re-signing',()=>{
  const app=join(root,'output','signature fixture','fromd.app'),calls=[]
  const run=(command,args,options)=>{calls.push({command,args,options});return {status:0,stdout:'',stderr:'valid on disk\nsatisfies its Designated Requirement\n'}}
@@ -137,7 +137,7 @@ test('macOS artifact validator accepts both architectures and rejects malformed 
  const tempRoot=join(root,'output/native-temp');await mkdir(tempRoot,{recursive:true})
  const temp=await mkdtemp(join(tempRoot,'mac-artifact-'))
  try{
-  const app=join(temp,'fromd.app'),contents=join(app,'Contents'),dmg=join(temp,'fromd_0.5.7_aarch64.dmg')
+  const app=join(temp,'fromd.app'),contents=join(app,'Contents'),dmg=join(temp,'fromd_0.5.8_aarch64.dmg')
   await mkdir(join(contents,'MacOS'),{recursive:true});await mkdir(join(contents,'Resources/licenses'),{recursive:true})
   const info=join(contents,'Info.plist'),exe=join(contents,'MacOS/frowd-tauri')
   await writeFile(info,plist());await writeFile(dmg,'synthetic-dmg')
@@ -164,7 +164,7 @@ test('macOS artifact validator accepts both architectures and rejects malformed 
    await assert.rejects(checkMacosArtifact({app,dmg,arch:'universal'}),/plutil|plist|XML/i)
   }
   await writeFile(exe,macho('aarch64'))
-  for(const xml of [plist('0.5.3'),plist('0.5.7','wrong.id'),plist('0.5.7','com.frowang.frowd.tauri.v1','10.15')]){await writeFile(info,xml);await assert.rejects(checkMacosArtifact({app,dmg,arch:'aarch64'}),/expected/)}
+  for(const xml of [plist('0.5.3'),plist('0.5.8','wrong.id'),plist('0.5.8','com.frowang.frowd.tauri.v1','10.15')]){await writeFile(info,xml);await assert.rejects(checkMacosArtifact({app,dmg,arch:'aarch64'}),/expected/)}
   await writeFile(info,plist().replace(documentTypes,''));await assert.rejects(checkMacosArtifact({app,dmg,arch:'aarch64'}),/CFBundleDocumentTypes/)
   await writeFile(info,plist());assert.deepEqual((await checkMacosArtifact({app,dmg,arch:'aarch64'})).documentTypes,['markdown','md','txt'])
   await writeFile(dmg,'');await assert.rejects(checkMacosArtifact({app,dmg,arch:'aarch64'}),/empty/)
