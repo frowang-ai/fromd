@@ -624,8 +624,10 @@ function globalEnd(){globalComposing=false}
 function rememberEditableFocus(event){editor.value?.rememberEditableFocus(event.target)}
 function resize(){narrow.value=media.matches;if(narrow.value)sidebarOpen.value=false}
 function shortcut(event){
- if(event.isComposing||event.keyCode===229||globalComposing||removalDialog.value)return
- if(event.key==='Escape'){if(contextPage.value){event.preventDefault();event.stopPropagation();closeContext(true);return}if(dismissOpenAppSelect()){event.preventDefault();event.stopPropagation();return}if(readingOpen.value){event.preventDefault();closeReading();return}if(findState.open){event.preventDefault();closeFind();return}closeMenus();if(narrow.value)sidebarOpen.value=false}
+ if(event.isComposing||event.keyCode===229||globalComposing)return
+ if(event.key==='Escape'&&dismissOpenAppSelect()){event.preventDefault();event.stopPropagation();return}
+ if(removalDialog.value)return
+ if(event.key==='Escape'){if(contextPage.value){event.preventDefault();event.stopPropagation();closeContext(true);return}if(readingOpen.value){event.preventDefault();closeReading();return}if(findState.open){event.preventDefault();closeFind();return}closeMenus();if(narrow.value)sidebarOpen.value=false}
  const command=matchCommand(event,platform)
  if(!command)return
  // AppKit owns registered accelerators; Ctrl+Tab is DOM-only on both platforms.

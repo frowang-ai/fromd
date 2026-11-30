@@ -9,7 +9,7 @@
             <button v-for="category in categories" :key="category.id" role="tab" :aria-selected="active === category.id" :class="{active: active === category.id}" @click="active = category.id">{{ category.label }}</button>
           </div>
         </aside>
-        <main class="preferences-content" @scroll="handleContentScroll">
+        <main class="preferences-content">
           <section v-for="group in visibleGroups" :key="group.id" class="preference-group">
             <h2>{{ group.label }}</h2>
             <div v-for="item in group.items" :key="item.key" class="preference-row">
@@ -83,7 +83,6 @@ const visibleGroups = computed(() => {
 })
 watch([query, active], () => { resetting.value = false; dismissOpenAppSelect(false) })
 function change(key, value) { emit('change', { [key]: value }) }
-function handleContentScroll(event) { if (!event.isTrusted) dismissOpenAppSelect(false) }
 async function askReset() {
   resetting.value = true
   await nextTick()
@@ -113,7 +112,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('focusin', keepFocus)
 })
-defineExpose({ focus: () => first.value?.focus(), dismissPopup: dismissOpenAppSelect })
+defineExpose({ focus: () => first.value?.focus() })
 const Control = defineComponent({
   props: { item: Object, preferences: Object }, emits: ['change'], setup(itemProps, { emit: controlEmit }) {
     if (itemProps.item.type === 'toggle') return () => h('input', { id: `preference-${itemProps.item.key}`, type: 'checkbox', checked: itemProps.preferences[itemProps.item.key], role: 'switch', onChange: event => controlEmit('change', itemProps.item.key, event.target.checked) })
