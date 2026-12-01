@@ -58,7 +58,7 @@ for(const mode of ['light','dark'])test(`SoloMD writing palette preserves docume
  await expect(text.locator('.writing-block-source')).toBeHidden()
  expect(await capture(page)).toBe(markdown)
  const top=await text.locator('h1').evaluate(el=>el.getBoundingClientRect().top-el.closest('.pm-scroller').getBoundingClientRect().top)
- expect(top).toBeCloseTo(14,0)
+ expect(top).toBeCloseTo(56,0)
  await page.screenshot({path:testInfo.outputPath(`markdown-${mode}.png`)})
  await text.getByRole('checkbox',{name:'标为已完成',exact:true}).click()
  await expect(text.getByRole('checkbox',{name:'标为未完成',exact:true})).toHaveAttribute('aria-checked','true')

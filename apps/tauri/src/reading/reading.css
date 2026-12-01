@@ -73,6 +73,7 @@
   .app-shell[data-theme=dark] .removal-notice,
   .app-shell[data-theme=dark] .find-panel,
   .app-shell[data-theme=dark] .find-panel input { background: var(--reading-background); border-color: var(--reading-border); color: var(--reading-text); }
+  .app-shell[data-theme=dark] .name-dock { background: color-mix(in srgb, var(--reading-background) 95%, transparent); box-shadow: 0 2px 10px #0005; }
   .app-shell[data-theme=dark] .sidebar { background: var(--reading-surface); border-color: var(--reading-border); }
   .app-shell[data-theme=dark] .tabbar,
   .app-shell[data-theme=dark] .search-result,
