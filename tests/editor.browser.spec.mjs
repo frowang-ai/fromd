@@ -12,11 +12,11 @@ import { yamlMarkdown } from './fixtures/writing-frontmatter.mjs'
 import { inlineCodeWrapMarkdown, measureInlineCodeWrap, expectInlineCodeWrap } from './fixtures/writing-inline-code-wrap.mjs'
 
 const rootBlanks = page => body(page).locator(':scope > p').filter({ hasText: /^$/ })
-async function reopenMarkdown(page, markdown) {
+async function reopenMarkdown(page, markdown, name = 'reopened.md') {
   await page.locator('input[type=file]').setInputFiles({
-    name: 'reopened.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown),
+    name, mimeType: 'text/markdown', buffer: Buffer.from(markdown),
   })
-  await expect(page.getByRole('tab', { name: 'reopened' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: name.replace(/\.md$/i, '') }).last()).toHaveAttribute('aria-selected', 'true')
 }
 
 test('root blank lines round-trip after three Enters and trim leading and trailing empty paragraphs', async ({ page }) => {
@@ -828,6 +828,236 @@ async function open(page, markdown) {
   await expect(page.getByRole('button', { name: '源码', exact: true })).toBeEnabled()
 }
 const body = page => page.getByRole('textbox', { name: 'Markdown 正文', exact: true })
+const revealMarkers = page => body(page).locator('.writing-md-marker')
+const imageSource = page => body(page).getByRole('textbox', { name: '图片源码', exact: true })
+const linkSource = page => body(page).getByRole('textbox', { name: '链接地址', exact: true })
+const markerValues = page => revealMarkers(page).evaluateAll(nodes => nodes.map(node => node.dataset.marker))
+const currentMarkdown = page => body(page).evaluate(el => el.closest('.writing-editor').__vueParentComponent.exposed.getMarkdown())
+async function placeCaret(locator, offset, end = offset) {
+  await locator.evaluate((el, [offset, end]) => {
+    el.closest('.ProseMirror').focus()
+    const text = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE)
+    getSelection().setBaseAndExtent(text, offset, text, end)
+  }, [offset, end])
+}
+
+test('原位展开图片，路径编辑可撤销并重开，坏图提示不会污染 alt', async ({ page }) => {
+  const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+  const markdown = 'A ![有效](' + pixel + ') B ![跨机](C:/Users/old.png) C ![加载失败](/bad.png) D\n\n<img src="file:///D:/raw.png" alt="原始 HTML" />\n'
+  await page.route('**/bad.png', route => route.abort())
+  await open(page, markdown)
+  await expect(body(page).locator('img[alt="有效"]')).toBeVisible()
+  await expect(body(page).locator('.writing-image-hint:visible')).toHaveCount(3)
+  await expect(body(page).locator('img[alt="跨机"]')).not.toHaveAttribute('src')
+  await body(page).locator('img[alt="有效"]').click()
+  await expect(imageSource(page)).toHaveValue('![有效](' + pixel + ')')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowLeft')
+  await expect(imageSource(page)).toBeFocused()
+  expect(await imageSource(page).evaluate(el => el.selectionStart)).toBe(('![有效](' + pixel + ')').length)
+  await imageSource(page).evaluate(el => el.setSelectionRange(0, 0))
+  await page.keyboard.press('ArrowLeft')
+  await expect(imageSource(page)).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expect(imageSource(page)).toBeFocused()
+  expect(await imageSource(page).evaluate(el => el.selectionStart)).toBe(0)
+  await page.keyboard.press('Escape')
+  await body(page).locator('.writing-image-unavailable').filter({ hasText: '跨机' }).click()
+  await expect(imageSource(page)).toHaveValue('![跨机](C:/Users/old.png)')
+  await page.keyboard.press('Escape')
+  await body(page).locator('.writing-image-unavailable').filter({ hasText: '原始 HTML' }).click()
+  await expect(imageSource(page)).toHaveValue('<img src="file:///D:/raw.png" alt="原始 HTML" />')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+z')
+  expect(await currentMarkdown(page)).toBe(markdown)
+  expect(await currentMarkdown(page)).toContain('![跨机](C:/Users/old.png)')
+  expect(await currentMarkdown(page)).not.toContain('[图片暂不可用]')
+
+  await body(page).locator('.writing-image-unavailable').filter({ hasText: '跨机' }).click()
+  await imageSource(page).fill('![跨机](<D:/new files/a(.png> "标题")')
+  await imageSource(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true })
+  await expect(imageSource(page)).toBeFocused()
+  expect(await currentMarkdown(page)).toBe(markdown)
+  await page.keyboard.press('Enter')
+  const saved = await currentMarkdown(page)
+  expect(saved).toContain('D:/new files/a(')
+  await page.keyboard.press('Control+z')
+  expect(await currentMarkdown(page)).toBe(markdown)
+  await page.keyboard.press('Control+y')
+  expect(await currentMarkdown(page)).toBe(saved)
+  await reopenMarkdown(page, saved)
+  await body(page).locator('.writing-image-unavailable').filter({ hasText: '跨机' }).click()
+  await expect(imageSource(page)).toHaveValue('![跨机](<D:/new files/a(.png> "标题")')
+  await imageSource(page).fill('[跨机](relative.pdf)')
+  await page.keyboard.press('Enter')
+  await expect(body(page).locator('a')).toHaveAttribute('href', 'relative.pdf')
+  await page.keyboard.press('Control+z')
+  await expect(imageSource(page)).toBeFocused()
+  await imageSource(page).fill('')
+  await page.keyboard.press('Backspace')
+  await expect(body(page).locator('img[alt="跨机"]')).toHaveCount(0)
+})
+
+test('原位编辑链接文字和本地 URL，悬停打开目标并通过 Ctrl+K 建链', async ({ page }) => {
+  const markdown = 'A [**网页** 字](https://example.test "标题") B [位置](C:/old.pdf) C [锚点](#heading)\n\n用于建链\n'
+  await page.addInitScript(() => {
+    window.openedLinks = []
+    window.addEventListener('probe:open-link', event => window.openedLinks.push(event.detail.href))
+  })
+  await open(page, markdown)
+  const web = body(page).locator('a').filter({ hasText: '网页' })
+  const local = body(page).locator('a').filter({ hasText: '位置' })
+  await web.hover()
+  await page.getByRole('button', { name: '打开网页', exact: true }).click()
+  await local.hover()
+  await expect(page.getByRole('button', { name: '打开位置', exact: true })).toBeVisible()
+  await local.click({ modifiers: ['Control'] })
+  await body(page).locator('a').filter({ hasText: '锚点' }).hover()
+  await expect(page.locator('.writing-link-open')).toHaveCount(0)
+  expect(await page.evaluate(() => window.openedLinks)).toEqual(['https://example.test', 'C:/old.pdf'])
+
+  await placeCaret(web, 1)
+  await expect(linkSource(page)).toHaveValue('https://example.test')
+  await expect(body(page).locator('.writing-link-tail')).toHaveCount(1)
+  expect(await markerValues(page)).toEqual(['[', '**', '**', '](', ' "标题"', ')'])
+  await page.keyboard.insertText('中')
+  await expect(body(page).locator('strong')).toHaveText('网中页')
+  expect(await currentMarkdown(page)).toContain('网中页')
+  await page.keyboard.press('Control+z')
+  expect(await currentMarkdown(page)).toBe(markdown)
+  await linkSource(page).click()
+  await linkSource(page).fill('file:///D:/' + 'section/'.repeat(35) + 'discard.pdf')
+  await expect.poll(() => linkSource(page).evaluate(el => {
+    const body = el.closest('.ProseMirror').getBoundingClientRect(), box = el.getBoundingClientRect()
+    return box.height > 2 * parseFloat(getComputedStyle(el).lineHeight) && box.right <= body.right + 1
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  expect(await currentMarkdown(page)).toBe(markdown)
+
+  await page.keyboard.press('ArrowLeft')
+  await expect(linkSource(page)).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect(linkSource(page)).toBeFocused()
+  expect(await linkSource(page).evaluate(el => el.selectionStart)).toBe(0)
+  await page.keyboard.press('ArrowLeft')
+  await expect(body(page)).toBeFocused()
+  await expect(linkSource(page)).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await linkSource(page).fill('file:///D:/edited.pdf')
+  await linkSource(page).evaluate(el => el.setSelectionRange(el.value.length, el.value.length))
+  await page.keyboard.press('ArrowRight')
+  await expect(linkSource(page)).toHaveCount(0)
+  expect(await currentMarkdown(page)).toContain('file:///D:/edited.pdf "标题"')
+  await page.keyboard.insertText('右')
+  await expect(body(page).locator('a').filter({ hasText: '字' })).not.toContainText('右')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  expect(await currentMarkdown(page)).toBe(markdown)
+  await page.keyboard.press('Control+y')
+  await expect(web).not.toHaveAttribute('href', 'file:///D:/edited.pdf')
+
+  await placeCaret(body(page).locator('p').last(), 0, 4)
+  await page.keyboard.press('Control+k')
+  await expect(linkSource(page)).toBeFocused()
+  await linkSource(page).fill('C:/new.pdf')
+  await page.keyboard.press('Enter')
+  const saved = await currentMarkdown(page)
+  expect(saved).toContain('[用于建链](C:/new.pdf)')
+  await reopenMarkdown(page, saved)
+  await placeCaret(body(page).locator('a').filter({ hasText: '用于建链' }), 1)
+  await expect(linkSource(page)).toHaveValue('C:/new.pdf')
+  await page.keyboard.press('Control+k')
+  await expect(body(page).locator('a').filter({ hasText: '用于建链' })).toHaveCount(0)
+})
+
+test('链接源码框冻结时只读且不污染文档，切换会话后不会残留展开控件', async ({ page }) => {
+  const markdown = '[链接](https://example.test)\n\n![本地](C:/old.png)\n'
+  await open(page, markdown)
+  await placeCaret(body(page).locator('a'), 1)
+  await expect(linkSource(page)).toHaveValue('https://example.test')
+  const frozen = await page.evaluate(() => {
+    const input = document.querySelector('.writing-link-source')
+    const shell = document.querySelector('.writing-editor').__vueParentComponent
+    input.value = 'C:/dirty.pdf'
+    shell.exposed.setEditable(false)
+    return {
+      readOnly: input.readOnly,
+      value: input.value,
+      markdown: document.querySelector('.writing-editor').__vueParentComponent.exposed.getMarkdown(),
+    }
+  })
+  expect(frozen).toEqual({ readOnly: true, value: 'https://example.test', markdown })
+  await page.evaluate(() => document.querySelector('.writing-editor').__vueParentComponent.exposed.setEditable(true))
+  await expect(linkSource(page)).toHaveValue('https://example.test')
+  await reopenMarkdown(page, '第二页\n')
+  await expect(body(page).getByRole('textbox', { name: '链接地址', exact: true })).toHaveCount(0)
+  await page.getByRole('tab', { name: '验证笔记', exact: true }).click()
+  await body(page).locator('.writing-image-unavailable').click()
+  await expect(imageSource(page)).toHaveValue('![本地](C:/old.png)')
+  await reopenMarkdown(page, '第三页\n', 'reopened-again.md')
+  await expect(body(page).getByRole('textbox', { name: '图片源码', exact: true })).toHaveCount(0)
+})
+
+test('九类行内定界符和 H1–H6 精准显隐，组合输入和纯浏览保持文档原样', async ({ page }) => {
+  const marks = [
+    ['code', '`cc`', '`', '`'], ['strong', '__bb__', '**', '**'], ['em', '_ii_', '*', '*'], ['del', '~~ss~~', '~~', '~~'],
+    ['u', '<u>uu</u>', '<u>', '</u>'], ['mark', '<mark>mm</mark>', '<mark>', '</mark>'],
+    ['kbd', '<kbd>kk</kbd>', '<kbd>', '</kbd>'], ['sub', '<sub>dd</sub>', '<sub>', '</sub>'], ['sup', '<sup>pp</sup>', '<sup>', '</sup>'],
+  ]
+  const markdown = 'A ' + marks.map(([, source]) => source).join(' / ') + ' Z\r\n\r\n'
+    + Array.from({ length: 6 }, (_, index) => '#'.repeat(index + 1) + ' 标题 ' + (index + 1)).join('\r\n\r\n')
+    + '\r\n\r\n| 单元格 |\r\n| --- |\r\n| `tt` |\r\n'
+  await open(page, markdown)
+  const stateInfo = () => body(page).evaluate(el => {
+    const state = el.closest('.writing-editor').__vueParentComponent.exposed.resourceDropState()
+    window.originalProseDoc ??= state.doc
+    return { original: state.doc === window.originalProseDoc, head: state.selection.head, stored: state.storedMarks?.map(mark => mark.type.name) }
+  })
+  await stateInfo()
+  for (const [tag, , start, end] of marks) {
+    const target = body(page).locator('p').first().locator(tag)
+    await placeCaret(target, 1)
+    await expect.poll(() => markerValues(page)).toEqual([start, end])
+    await placeCaret(target, 0)
+    await expect(revealMarkers(page)).toHaveCount(0)
+    const left = (await stateInfo()).head
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => markerValues(page)).toEqual([start, end])
+    expect((await stateInfo()).head).toBe(left)
+    await page.keyboard.press('ArrowLeft')
+    await expect(revealMarkers(page)).toHaveCount(0)
+    expect((await stateInfo()).head).toBe(left)
+    await placeCaret(target, 2)
+    await expect.poll(async () => (await stateInfo()).head).toBe(left + 2)
+    if ((await markerValues(page)).length === 0) await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => markerValues(page)).toEqual([start, end])
+    await page.keyboard.press('ArrowRight')
+    await expect(revealMarkers(page)).toHaveCount(0)
+    expect((await stateInfo()).head).toBe(left + 2)
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => markerValues(page)).toEqual([start, end])
+    expect((await stateInfo()).head).toBe(left + 2)
+  }
+  for (let level = 1; level <= 6; level++) {
+    await placeCaret(body(page).locator('h' + level), 2)
+    await expect(body(page).locator('.writing-heading-marker')).toHaveAttribute('data-marker', '#'.repeat(level) + ' ')
+    await expect(revealMarkers(page)).toHaveCount(1)
+  }
+  const tableCode = body(page).locator('td code')
+  await placeCaret(tableCode, 1)
+  await expect.poll(() => markerValues(page)).toEqual(['`', '`'])
+  await body(page).dispatchEvent('compositionstart', { bubbles: true })
+  await placeCaret(body(page).locator('h1'), 2)
+  await expect.poll(() => markerValues(page)).toEqual(['`', '`'])
+  await body(page).dispatchEvent('compositionend', { bubbles: true })
+  await expect(body(page).locator('.writing-heading-marker')).toHaveCount(1)
+  await page.keyboard.press('Control+z')
+  expect((await stateInfo()).original).toBe(true)
+  expect(await currentMarkdown(page)).toBe(markdown)
+  const sourceInput = await source(page)
+  await expect(sourceInput).toHaveValue(markdown.replaceAll('\r\n', '\n'))
+})
+
 async function source(page) {
   await page.getByRole('button', { name: '源码', exact: true }).click()
   return page.getByRole('textbox', { name: 'Markdown 源码', exact: true })

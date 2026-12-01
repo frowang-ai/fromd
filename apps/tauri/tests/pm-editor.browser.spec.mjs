@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test'
 import {readFile,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {installMockHost} from './mock-host.mjs'
+const body=page=>page.locator('.ProseMirror:visible')
 const sample=(await readFile(new URL('./pm-table-sample.md',import.meta.url),'utf8')).replace(/\r\n/g,'\n')
 const evidence=fileURLToPath(new URL('../../../output/pm-port-evidence/',import.meta.url))
 test.beforeEach(async({page})=>{
@@ -11,6 +12,11 @@ test.beforeEach(async({page})=>{
  await page.evaluate(()=>document.fonts.ready)
 })
 test.afterEach(async({page})=>expect(page.__errors).toEqual([]))
+async function bootDocuments(page,documents,options={}){
+ await page.addInitScript(installMockHost,{documents,...options})
+ await page.goto('/?testHost=1')
+ await expect(page.locator('.loading-state')).toHaveCount(0);await expect(body(page)).toBeVisible()
+}
 async function capture(page){return page.evaluate(()=>{
  const value=document.querySelector('.pm-port').__vueParentComponent.exposed.capture()
  const state=value.pm.state,selection=state.selection
@@ -92,7 +98,9 @@ test('row and column handles, deletion undo and Tab keep the original table beha
 test('ordinary link editing and Ctrl link callback stay document-owned; copy serializes the local selected text',async({page})=>{
  const a=await point(page,'示例链接',1);await page.mouse.click(a.x,a.y)
  expect(await page.evaluate(()=>window.__FROWD_TEST_HOST__.entered.open_document_link??0)).toBe(0)
- await page.keyboard.down('Control');await page.mouse.click(a.x,a.y);await page.keyboard.up('Control')
+ await expect(page.getByRole('textbox',{name:'链接地址',exact:true})).toBeVisible()
+ const expanded=await point(page,'示例链接',1)
+ await page.keyboard.down('Control');await page.mouse.click(expanded.x,expanded.y);await page.keyboard.up('Control')
  await expect.poll(()=>page.evaluate(()=>window.__FROWD_TEST_HOST__.entered.open_document_link??0)).toBe(1)
  const p=await point(page,'加粗文字',1),q=await point(page,'加粗文字',3);await drag(page,p,q)
  const copied=await page.locator('.ProseMirror').evaluate(el=>{
@@ -101,6 +109,54 @@ test('ordinary link editing and Ctrl link callback stay document-owned; copy ser
  })
  expect(copied.text).toBe('粗文');expect(copied.html).toContain('strong');expect(copied.prevented).toBe(true)
  // DataTransfer exercises the serializer without reading or writing the OS clipboard.
+})
+
+test('frozen link address input becomes readonly, cancels its draft, and resumes cleanly',async({page})=>{
+ const pointed=await point(page,'示例链接',1)
+ await page.mouse.click(pointed.x,pointed.y)
+ const input=page.getByRole('textbox',{name:'链接地址',exact:true});await expect(input).toBeVisible()
+ const frozen=await page.evaluate(()=>{
+  const input=document.querySelector('.writing-link-source'),port=document.querySelector('.pm-port').__vueParentComponent
+  input.value='C:/dirty.pdf';port.exposed.setFrozen(true)
+  return {readOnly:input.readOnly,value:input.value,markdown:port.exposed.capture().markdown}
+ })
+ expect(frozen.readOnly).toBe(true);expect(frozen.value).toBe('https://example.com');expect(frozen.markdown).toBe(sample)
+ await page.evaluate(()=>document.querySelector('.pm-port').__vueParentComponent.exposed.setFrozen(false))
+ await expect(input).toHaveValue('https://example.com')
+ await input.fill('file:///D:/resumed.pdf');await input.press('Enter')
+ await expect.poll(()=>page.locator('.pm-port').evaluate(el=>el.__vueParentComponent.exposed.capture().markdown)).toContain('file:///D:/resumed.pdf')
+})
+
+test('expanded link and image controls do not leak across Tauri page shelf transitions',async({page})=>{
+ const documents=[
+  {id:'a',title:'页面 A',markdown:'[链接](https://example.com)\n\n![本地](C:/old.png)\n',shelved:false},
+  {id:'b',title:'页面 B',markdown:'B 页正文\n',shelved:false},
+ ]
+ await bootDocuments(page,documents)
+ const link=page.locator('.ProseMirror a').filter({hasText:'链接'})
+ await link.evaluate(el=>{const text=el.firstChild;getSelection().setBaseAndExtent(text,1,text,1)})
+ await expect(page.getByRole('textbox',{name:'链接地址',exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'标签收起 页面 A',exact:true}).click()
+ await expect(page.getByRole('textbox',{name:'链接地址',exact:true})).toHaveCount(0)
+ await page.locator('.shelved-row .page-title').filter({hasText:'页面 A'}).click()
+ await page.locator('.ProseMirror .writing-image-unavailable').click()
+ await expect(page.getByRole('textbox',{name:'图片源码',exact:true})).toHaveValue('![本地](C:/old.png)')
+ await page.getByRole('button',{name:'标签收起 页面 A',exact:true}).click()
+ await expect(page.getByRole('textbox',{name:'图片源码',exact:true})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'打开位置',exact:true})).toHaveCount(0)
+})
+
+test('Tauri resource resolver keeps C:/ and file URLs as placeholders while managed images render',async({page})=>{
+ const hash='a'.repeat(64),managed='.frowd-assets/'+hash+'.png',base64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+ const markdown='![托管]('+managed+')\n\n![盘符](C:/Users/old.png)\n\n![协议](file:///D:/old.png)\n'
+ await bootDocuments(page,[{id:'a',title:'资源边界',markdown,shelved:false}],{
+  objects:[[managed,{reference:managed,base64,mime:'image/png'}]],bindings:[['a',[managed]]],
+ })
+ await expect(page.locator('.ProseMirror img[alt="托管"]')).toHaveAttribute('src','data:image/png;base64,'+base64)
+ await expect(page.locator('.ProseMirror img[alt="盘符"]')).not.toHaveAttribute('src')
+ await expect(page.locator('.ProseMirror img[alt="协议"]')).not.toHaveAttribute('src')
+ await page.locator('.ProseMirror .writing-image-unavailable').filter({hasText:'盘符'}).click()
+ await expect(page.getByRole('textbox',{name:'图片源码',exact:true})).toHaveValue('![盘符](C:/Users/old.png)')
 })
 
 test('cross-cell copy serializes selected portions rather than the whole table',async({page})=>{

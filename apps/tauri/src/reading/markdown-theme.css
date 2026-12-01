@@ -38,6 +38,7 @@
     --reading-border: var(--md-border);
     --reading-selected: var(--md-selection);
     --reading-accent: var(--md-link);
+    --writing-marker-color: var(--md-faint);
     color: var(--md-text);
     background: var(--md-bg);
   }

@@ -8,16 +8,15 @@ import {
   wrapInHeadingCommand, wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { createTable, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
-import { toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
 
 const commands = {
   bold: toggleStrongCommand, italic: toggleEmphasisCommand, inlineCode: toggleInlineCodeCommand,
-  strike: toggleStrikethroughCommand, link: toggleLinkCommand, quote: wrapInBlockquoteCommand,
+  strike: toggleStrikethroughCommand, quote: wrapInBlockquoteCommand,
   orderedList: wrapInOrderedListCommand, bulletList: wrapInBulletListCommand,
   codeBlock: createCodeBlockCommand, mathBlock: createCodeBlockCommand,
 }
 
-export function formatWriting(view, ctx, { name, level }) {
+export function formatWriting(view, ctx, { name, level }, toggleLink) {
   const { state, dispatch } = view
   const { selection } = state
   const { $from, from, to, empty } = selection
@@ -44,7 +43,7 @@ export function formatWriting(view, ctx, { name, level }) {
     dispatch(closeHistory(view.state.tr))
     return
   }
-  if (name === 'link' && !$from.sameParent(selection.$to)) return
+  if (name === 'link') return toggleLink()
   if (name === 'codeBlock' || name === 'mathBlock') {
     // setBlockType drops inline nodes that cannot fit inside a code block.
     let hasInlineNodes = false
