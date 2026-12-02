@@ -17,3 +17,71 @@
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
 .writing-editor .milkdown > .ProseMirror .writing-html-comment { display: none; }
+
+.writing-editor .writing-md-marker {
+  color: var(--writing-marker-color, #787d76);
+  font: normal 400 .9em/1 var(--editor-font-mono);
+  letter-spacing: 0;
+  white-space: pre;
+  user-select: none;
+}
+.writing-editor .writing-heading-marker { font-size: .65em; }
+.writing-editor .writing-md-marker::before { content: attr(data-marker); }
+.writing-editor .writing-link-title { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.writing-editor .writing-inline-source {
+  position: relative; display: inline-grid; vertical-align: baseline;
+  min-width: 1.25em; max-width: 100%; box-sizing: border-box;
+  border-radius: 3px; background: var(--reading-surface, #f0f3ef);
+  color: var(--reading-text, #354844); font: .9em/1.5 var(--editor-font-mono);
+}
+.writing-editor .writing-inline-source::after,
+.writing-editor .writing-inline-source > textarea {
+  box-sizing: border-box; min-width: 0; margin: 0; padding: 1px 4px;
+  font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.writing-editor .writing-inline-source::after { content: attr(data-value) " "; visibility: hidden; }
+.writing-editor .writing-inline-source > textarea {
+  position: absolute; inset: 0; width: 100%; height: 100%; resize: none;
+  border: 0; border-radius: inherit; color: inherit; background: transparent;
+  caret-color: var(--reading-accent, #3c7161);
+}
+.writing-editor .writing-inline-source > textarea:focus { outline: 1px solid var(--reading-accent, #3c7161); outline-offset: -1px; }
+
+.writing-editor .writing-image :is(img, .writing-image-preview, .writing-image-unavailable, .writing-image-source-wrap)[hidden] { display: none; }
+.writing-editor .writing-image-preview { cursor: text; }
+.writing-editor :is(.writing-image-unavailable, .writing-image-source-wrap) {
+  display: inline-flex; align-items: baseline; gap: .35em; max-width: 100%; box-sizing: border-box;
+  border-radius: 4px; padding: 0 .35em; vertical-align: baseline;
+}
+.writing-editor .writing-image-unavailable {
+  flex-wrap: wrap; color: var(--reading-muted, #616961);
+  border: 1px solid var(--reading-border, #d9ded7); background: var(--reading-surface, #f0f3ef);
+}
+.writing-editor .writing-image-source-wrap > .writing-inline-source { min-width: 0; }
+.writing-editor .writing-image-hint { font-size: .85em; }
+.writing-editor .writing-image-icon {
+  position: relative; display: inline-block; align-self: baseline; flex: none;
+  width: .95em; height: .72em; overflow: hidden; vertical-align: baseline;
+  border: 1px solid currentColor; border-radius: 2px; color: var(--reading-muted, #616961); user-select: none;
+}
+.writing-editor .writing-image-icon::before {
+  content: ''; position: absolute; left: .12em; top: .09em;
+  width: .15em; height: .15em; border-radius: 50%; background: currentColor;
+}
+.writing-editor .writing-image-icon::after {
+  content: ''; position: absolute; right: .04em; bottom: -.36em;
+  width: .58em; height: .58em; border: 1px solid currentColor; transform: rotate(45deg);
+}
+.writing-editor .writing-image.is-editing .writing-image-preview { display: block; }
+.writing-editor .writing-image.is-editing .writing-image-preview[hidden] { display: none; }
+
+.writing-editor .writing-link-open {
+  position: fixed; z-index: 20; cursor: pointer; white-space: nowrap;
+  padding: 3px 8px; border-radius: 4px; font: .8rem/1.45 var(--editor-font-text);
+  border: 1px solid var(--reading-border, #d9ded7);
+  color: var(--reading-accent, #3c7161); background: var(--reading-surface, #f7f9f5);
+  box-shadow: 0 2px 5px #0002;
+}
+.writing-editor .writing-link-open:hover { background: var(--reading-selected, #e4eee8); }
+.writing-editor .writing-link-open:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }

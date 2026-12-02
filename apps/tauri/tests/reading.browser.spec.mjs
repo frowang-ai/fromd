@@ -225,10 +225,11 @@ test('disabling remote images updates current Markdown and HTML previews without
   const enabled=page.getByRole('switch',{name:'加载外部网络图片'})
   await enabled.uncheck()
   await expect(images).toHaveCount(2)
-  for (const image of await images.all()) {
-    await expect(image).not.toHaveAttribute('src')
-    await expect(image).toHaveAttribute('alt',/\[图片暂不可用\]$/)
+  for (const [index, alt] of ['Markdown 图片','HTML 图片'].entries()) {
+    await expect(images.nth(index)).not.toHaveAttribute('src')
+    await expect(images.nth(index)).toHaveAttribute('alt',alt)
   }
+  await expect(body(page).locator('.writing-image-hint:visible')).toHaveCount(2)
   await enabled.check()
   await expect(body(page).locator('img[src][referrerpolicy="no-referrer"]')).toHaveCount(2)
   await expect(images.first()).toHaveAttribute('alt','Markdown 图片')

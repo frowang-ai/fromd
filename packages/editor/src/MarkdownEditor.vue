@@ -11,10 +11,10 @@ import { Crepe } from '@milkdown/crepe'
 import * as core from '@milkdown/kit/core'
 import { createTimer } from '@milkdown/kit/ctx'
 import { InputRule } from '@milkdown/kit/prose/inputrules'
-import { EditorState, TextSelection } from '@milkdown/kit/prose/state'
-import { DOMSerializer, Fragment, Slice } from '@milkdown/kit/prose/model'
+import { EditorState, Plugin, TextSelection } from '@milkdown/kit/prose/state'
+import { Fragment, Slice } from '@milkdown/kit/prose/model'
 import { closeHistory } from '@milkdown/kit/prose/history'
-import { trailingConfig } from '@milkdown/kit/plugin/trailing'
+import { trailingConfig, trailingPlugin } from '@milkdown/kit/plugin/trailing'
 import { captureEmbeddedViews, restoreEmbeddedViews, focusEmbeddedView, updateEmbeddedViewEditability } from './writingViewState.js'
 import { htmlSchema, imageSchema, syncListOrderPlugin } from '@milkdown/kit/preset/commonmark'
 import * as utils from '@milkdown/kit/utils'
@@ -36,7 +36,9 @@ import { installWritingListViews } from './writingListView.js'
 import { describeWritingDocument, installWritingClipboard, snapshotPasteEvent } from './writingClipboard.js'
 import { logWritingEvent } from './writingDiagnostics.js'
 import './editorFonts.css'
-import { installWritingLinks } from './writingLinks.js'
+import { installWritingLinks, linkGesture } from './writingLinks.js'
+import { writingInlineSyntax } from './writingInlineSyntax.js'
+import { writingImageView, enterAdjacentImage } from './writingImageView.js'
 import { configureWritingTables } from './writingTableSelection.js'
 import { configureWritingLineBreaks, installWritingLineBreakCommand } from './writingLineBreaks.js'
 import {documentAssetImages,sliceResources,markdownResources,markdownPasteResources} from './writingResourcePaste.js'
@@ -60,9 +62,9 @@ const root = ref(null), loading = ref(true), error = ref('')
 const editorId = crypto.randomUUID()
 let clipboard, editor, initialDoc, initialSerialized, original = props.modelValue, disposed = false, created = false
 let activeSession = null, sessionResolver = null, allPlugins, switching = false, updateTimer, rememberedViews = null, restoredViews = []
-let resolveReady, disposeLinks
+let resolveReady, links
 let copiedAssets
-const remoteImageViews = new Set()
+const imageViews = new Set()
 const initialized = new Promise(resolve => { resolveReady = resolve })
 watch(() => props.spellcheck, value => { if (created) view()?.dom.setAttribute('spellcheck', String(value)) })
 const view = () => editor?.editor.action(ctx => ctx.get(core.editorViewCtx))
@@ -70,42 +72,16 @@ const view = () => editor?.editor.action(ctx => ctx.get(core.editorViewCtx))
 function imageAttributes(source, attrs) {
   const resolver = sessionResolver || props.resolveImage
   const src = resolver ? resolver(source) : (isAllowedResourceUrl(source) ? source : null)
-  if (!src) return { ...attrs, alt: `${attrs.alt || ''} [图片暂不可用]` }
-  const url = new URL(src, document.baseURI)
+  if (!src) return attrs
+  let url
+  try { url = new URL(src, document.baseURI) } catch { return attrs }
+  if (!['http:', 'https:'].includes(url.protocol) && !isResourceProtocol(url) && !/^data:image\//i.test(src)) return attrs
   if (props.resourceImport && isResourceProtocol(url)) attrs.crossorigin = 'anonymous'
   if (resolver && remoteImageUrl(src)) attrs.referrerpolicy = 'no-referrer'
   return { ...attrs, src }
 }
-function remoteImageView(dom, image, source, alt) {
-  const refresh = () => {
-    const attrs = imageAttributes(source, { alt })
-    image.setAttribute('alt', attrs.alt ?? '')
-    if (attrs.src) {
-      if (attrs.referrerpolicy) image.setAttribute('referrerpolicy', attrs.referrerpolicy)
-      image.setAttribute('src', attrs.src)
-    } else image.removeAttribute('src')
-  }
-  remoteImageViews.add(refresh)
-  return {
-    dom,
-    ignoreMutation: mutation => mutation.type !== 'selection',
-    destroy: () => remoteImageViews.delete(refresh),
-  }
-}
-function refreshImages() { for (const refresh of remoteImageViews) refresh() }
-
-function rawImage(value, doc) {
-  const html = value.trim()
-  if (!/^<img(?=[\s/>])/i.test(html)) return null
-  // Template contents are inert. Build the preview from three attributes and
-  // keep the original HTML value in Milkdown's clipboard/source carrier.
-  const template = doc.createElement('template')
-  template.innerHTML = html
-  const img = template.content.firstElementChild
-  if (template.content.childNodes.length !== 1 || img?.localName !== 'img') return null
-  const src = img.getAttribute('src')?.trim()
-  return src ? { src, alt: img.getAttribute('alt') || '', title: img.getAttribute('title') || '' } : null
-}
+function refreshImages() { for (const refresh of imageViews) refresh() }
+const hostComposing = () => props.isComposing?.() || false
 
 function copyDocumentAssets(editorView, event) {
   copiedAssets = null
@@ -168,7 +144,7 @@ function captureSession() {
   return { original, initialDoc, initialSerialized, state: v.state.reconfigure({ plugins: allPlugins.filter(plugin => plugin.key === 'history$') }), embedded }
 }
 function selection() { if (!created || disposed || !activeSession) return undefined; const s = view().state.selection; return { anchor: s.anchor, head: s.head } }
-function setState(state) { editor.editor.ctx.set(core.editorStateCtx, state); view().updateState(state); error.value = '' }
+function setState(state) { editor.editor.ctx.set(core.editorStateCtx, state); view().updateState(state); links?.update(); error.value = '' }
 function canRestoreSession(snapshot) {
   return Boolean(snapshot?.state && snapshot.state.schema === view()?.state.schema)
 }
@@ -214,8 +190,27 @@ function clearSession() {
   finally { switching = false }
 }
 function setEditable(value) {
+  const editorView = created ? view() : null
+  const linkInputs = new Set([
+    ...(root.value?.querySelectorAll('.writing-link-source') || []),
+    ...(editorView?.dom?.querySelectorAll('.writing-link-source') || []),
+  ])
+  if (!value) {
+    const linkMark = editorView?.state.selection.$from.marks().find(mark => mark.type.name === 'link')
+    const href = linkMark?.attrs.href ?? ''
+    linkInputs.forEach(input => {
+      input.readOnly = true
+      input.value = href
+    })
+  } else {
+    linkInputs.forEach(input => { input.readOnly = false })
+  }
   editor?.setReadonly(!value)
-  if (created) updateEmbeddedViewEditability(view())
+  if (created) {
+    updateEmbeddedViewEditability(view())
+    links?.setEditable(value)
+    links?.update()
+  }
 }
 function revealMarkdown(offset, needle = '') {
   if (!created || !activeSession) return false
@@ -363,7 +358,7 @@ function canFormatWriting(editorView) {
 }
 function applyWritingFormat(editorView, shortcut) {
   if (shortcut.name === 'insertImage') emit('insert-image')
-  else formatWriting(editorView, editor.editor.ctx, shortcut)
+  else formatWriting(editorView, editor.editor.ctx, shortcut, links.command)
 }
 function formatFromMenu(shortcut, target) {
   if (!created || !activeSession || switching) return
@@ -390,7 +385,7 @@ onMounted(async () => {
         [Crepe.Feature.BlockEdit]: false, [Crepe.Feature.Toolbar]: false,
         [Crepe.Feature.TopBar]: false, [Crepe.Feature.AI]: false,
         [Crepe.Feature.ImageBlock]: false, [Crepe.Feature.Latex]: false,
-        [Crepe.Feature.ListItem]: false,
+        [Crepe.Feature.ListItem]: false, [Crepe.Feature.LinkTooltip]: false,
       },
       featureConfigs: {
         [Crepe.Feature.Placeholder]: { text: '从这里开始写…', mode: 'doc' },
@@ -406,6 +401,14 @@ onMounted(async () => {
     // Replace the generic-transaction-only synchronizer; input rules carry
     // metadata and must still receive correct labels before the DOM renders.
     await editor.editor.remove(syncListOrderPlugin)
+    await editor.editor.remove(trailingPlugin)
+    editor.editor.use(utils.$prose(ctx => new Plugin({
+      appendTransaction(transactions, _old, state) {
+        if (!transactions.some(tr => tr.docChanged)) return null
+        const { shouldAppend, getNode } = ctx.get(trailingConfig.key)
+        return shouldAppend(state.doc.lastChild, state) ? state.tr.insert(state.doc.content.size, getNode(state)) : null
+      },
+    })))
     await configureWritingTables(editor.editor)
     configureWritingLineBreaks(editor.editor)
     if (disposed) return
@@ -413,26 +416,24 @@ onMounted(async () => {
     editor.editor.use(imageSchema.extendSchema(previous => ctx => {
       const schema = previous(ctx)
       return { ...schema, parseDOM: schema.parseDOM.map(rule => rule.tag === 'img[src]' ? {
-        ...rule, tag: 'img', getAttrs(dom) { return { ...rule.getAttrs(dom), src: dom.getAttribute('data-editor-image-src') ?? dom.getAttribute('src') ?? '' } },
+        ...rule, tag: 'img', getAttrs(dom) {
+          return {
+            src: dom.getAttribute('data-editor-image-src') ?? dom.getAttribute('src') ?? '',
+            alt: dom.getAttribute('alt') ?? '',
+            title: dom.getAttribute('title') ?? '',
+          }
+        },
       } : rule), toDOM(node) {
         const dom = schema.toDOM(node), { src: originalSrc, ...attrs } = dom[1]
         attrs['data-editor-image-src'] = node.attrs.src
         return [dom[0], imageAttributes(originalSrc, attrs)]
       } }
     }))
-    if (props.resourceImport) editor.editor.use(utils.$view(imageSchema.node, () => (node, view) => {
-      const { dom } = DOMSerializer.renderSpec(view.dom.ownerDocument, node.type.spec.toDOM(node))
-      const { src, alt } = node.attrs
-      return remoteImageUrl(src) ? remoteImageView(dom, dom, src, alt) : { dom }
-    })).use(utils.$view(htmlSchema.node, () => (node, view) => {
-      const doc = view.dom.ownerDocument
-      const spec = node.type.spec.toDOM(node)
-      const image = rawImage(node.attrs.value, doc)
-      if (!image) return DOMSerializer.renderSpec(doc, spec)
-      const { src, ...attrs } = image
-      const result = DOMSerializer.renderSpec(doc, [spec[0], spec[1], ['img', imageAttributes(src, attrs)]])
-      return remoteImageUrl(src) ? remoteImageView(result.dom, result.dom.querySelector('img'), src, attrs.alt) : result
-    }))
+    const imageView = ctx => (node, view, getPos) => writingImageView(node, view, getPos, {
+      attributes: imageAttributes, parse: text => ctx.get(core.parserCtx)(text),
+      refreshers: imageViews, isComposing: hostComposing,
+    })
+    editor.editor.use(utils.$view(imageSchema.node, imageView)).use(utils.$view(htmlSchema.node, imageView))
     editor.editor.use(ctx => {
       const ready = createTimer('WritingMathReady')
       ctx.record(ready); ctx.update(core.editorStateTimerCtx, timers => [...timers, ready])
@@ -461,12 +462,19 @@ onMounted(async () => {
     editor.on(listener => listener.markdownUpdated(() => { if (initialDoc && !disposed && !activeSession && !switching) emit('update:modelValue', getMarkdown()) }))
     await editor.create()
     if (disposed) { await editor.destroy(); return }
-    created = true; initialDoc = view().state.doc; initialSerialized = editor.getMarkdown(); allPlugins = view().state.plugins
+    created = true; initialDoc = view().state.doc; initialSerialized = editor.getMarkdown()
     const v = view()
+    links = installWritingLinks(v, {
+      modifier: props.linkModifier, root: root.value, isComposing: hostComposing,
+      getOwner: () => activeSession, onOpen: props.linkNavigation ? value => emit('open-link', value) : null,
+    })
+    allPlugins = [writingInlineSyntax(v, links, hostComposing), ...v.state.plugins]
+    setState(v.state.reconfigure({ plugins: allPlugins }))
     installWritingLineBreakCommand(editor.editor.ctx)
     v.setProps({ dispatchTransaction(transaction) {
       const owner = activeSession, next = v.state.apply(transaction)
       v.updateState(next)
+      links.update()
       if (next.doc !== transaction.before) error.value = ''
       if (owner && !switching && (transaction.selectionSet || transaction.docChanged)) emit('view-change', { ...owner })
       if (!owner || switching || !transaction.docChanged) return
@@ -478,21 +486,24 @@ onMounted(async () => {
         emit('session-change', { ...owner, markdown: serializePreservingOriginal(doc, baseline, normalized, raw) })
       }, 150)
     } })
-    if (props.linkNavigation) disposeLinks = installWritingLinks(v, { modifier: props.linkModifier, root: root.value, ctx: editor.editor.ctx, getOwner: () => activeSession, onOpen: value => emit('open-link', value) })
     v.dom.addEventListener('pointerdown', () => { rememberedViews = null })
     installWritingMathViews(view(), { doneShortcut: props.mathDoneShortcut })
     installWritingMarkdownViews(view())
     installFrontMatterView(view(), message => { error.value = message })
     installWritingListViews(view())
     installWritingListKeys(view())
-    installWritingSelectionWrap(view(), () => props.isComposing?.() || false, { autoPairBrackets: () => props.autoPairBrackets, autoPairMarkdown: () => props.autoPairMarkdown, autoPairMath: () => props.autoPairMath })
+    installWritingSelectionWrap(view(), hostComposing, { autoPairBrackets: () => props.autoPairBrackets, autoPairMarkdown: () => props.autoPairMarkdown, autoPairMath: () => props.autoPairMath })
     const previousKeydown = v.props.handleKeyDown
     v.setProps({ handleKeyDown(editorView, event) {
-      if (event.target === editorView.dom && canFormatWriting(editorView)) {
+      if (enterAdjacentImage(editorView, event, hostComposing)) return true
+      if (event.target === editorView.dom && canFormatWriting(editorView) && !hostComposing() && !event.isComposing && event.keyCode !== 229) {
         const shortcut = props.formatShortcut?.(event)
         if (shortcut) {
           applyWritingFormat(editorView, shortcut)
           return true
+        }
+        if (linkGesture(event, props.linkModifier) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+          return links.command()
         }
       }
       return previousKeydown?.(editorView, event) || false
@@ -545,7 +556,7 @@ onBeforeUnmount(() => {
     try { emit('session-release', { ...activeSession, markdown: getMarkdown(), selection: selection() }) }
     catch (cause) { logWritingEvent('editor-release-error', { editorId, errorType: cause instanceof TypeError ? 'TypeError' : 'Error' }) }
   }
-  disposed = true; disposeLinks?.(); clearTimeout(updateTimer); resolveReady(false)
+  disposed = true; links?.dispose(); clearTimeout(updateTimer); resolveReady(false)
   if (created) editor?.destroy().catch(() => {})
 })
 </script>
@@ -564,9 +575,6 @@ onBeforeUnmount(() => {
 .writing-editor .milkdown > .ProseMirror h2 { font-size: 1.4em; font-weight: 600; margin: 1.8em 0 .6em; }
 .writing-editor .milkdown > .ProseMirror h3 { font-size: 1.15em; }
 .writing-editor .milkdown > .ProseMirror p { margin: .8em 0; }
-.writing-editor .writing-link-open { border: 0; border-left: 1px solid #e1e5e1; border-radius: 0; background: transparent; color: #3c7161; font: inherit; white-space: nowrap; padding: 3px 8px; cursor: pointer; }
-.writing-editor .writing-link-open:hover { background: #eef2ed; }
-.writing-editor .writing-link-open:focus-visible { outline: 2px solid #59927e; outline-offset: 1px; }
 .writing-editor .milkdown-table-block { overflow-x: auto; max-width: 100%; }
 .writing-editor img { max-width: 100%; }
 .writing-editor .writing-math { cursor: text; }

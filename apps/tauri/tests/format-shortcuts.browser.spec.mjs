@@ -74,7 +74,7 @@ for(const platform of ['windows','macos']){
   }
   await selectBodyText(page)
   await page.keyboard.press(mod+'+k')
-  await expect(page.locator('.milkdown-link-edit input')).toBeVisible()
+  await expect(page.getByRole('textbox',{name:'链接地址',exact:true})).toBeFocused()
   await page.keyboard.press('Escape')
   await page.keyboard.press(mod+'+/');await selection(source(page),0,2)
   await page.keyboard.press(mod+'+k');await expect(source(page)).toHaveValue('[正文]()\n')
