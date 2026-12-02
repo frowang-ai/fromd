@@ -195,8 +195,9 @@ Rendered Markdown uses an adapted SoloMD v5.0.21 writing theme in
 `src/reading/markdown-theme.css`: the system sans/CJK font stack, proportional
 H1–H6 sizes, 1.8 prose line-height, light/dark palettes, lists, quotes, links,
 tables and code styling. PM-specific labels, table controls and CodeMirror
-surfaces are mapped to that theme without replacing the editor. The name dock,
-14px document top inset and user font-size/column-width settings remain. Formula
+surfaces are mapped to that theme without replacing the editor. The upper-left
+floating name dock, top inset that clears it before scrolling and user
+font-size/column-width settings remain. Formula
 presentation keeps the separately chosen Typora-style editing behavior above.
 No fonts or CSS are loaded from the network. Code comments use the palette's
 muted text color and active code lines use an opaque quiet fill to retain the

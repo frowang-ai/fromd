@@ -247,7 +247,8 @@ async function revealHeading(heading,expectedOwner){
   const element=engine.value.revealHeading(heading,owner)
   if(!element)return false
   const host=scroller.value,rect=host.getBoundingClientRect(),scale=rect.width/host.offsetWidth
-  host.scrollTop=Math.max(0,host.scrollTop+(element.getBoundingClientRect().top-rect.top)/scale-12)
+  const topOffset=parseFloat(getComputedStyle(host).paddingTop)||12
+  host.scrollTop=Math.max(0,host.scrollTop+(element.getBoundingClientRect().top-rect.top)/scale-topOffset)
  }
  emit('view-change')
  return true
@@ -398,13 +399,13 @@ onBeforeUnmount(()=>{disposed=true;owner=null;root.value?.removeEventListener('c
 defineExpose({largeDocument,currentOwner,revealHeading,findReplace,replaceFind,prepareFileImport,prepareResourcePaste,commitResourcePaste,insertResources,resourceDropPosition,ready,waitComposition,capture,activate,setFrozen,setMode,reveal,revealMatch,clear,focus,rememberEditableFocus,formatFromMenu})
 </script>
 <style>
-.pm-port{min-height:0}.pm-scroller{height:100%;overflow:auto;padding:14px 36px 108px}.pm-scroller>.writing-editor{max-width:860px;margin:0 auto}
+.pm-port{min-height:0}.pm-scroller{height:100%;overflow:auto;padding:56px 36px 108px;scroll-padding-top:56px}.pm-scroller>.writing-editor{max-width:860px;margin:0 auto}
 .pm-port .writing-editor .milkdown>.ProseMirror{min-height:calc(100dvh - 220px)}
-/* Skip cursor decorations before the first document block. The name dock has its own row. */
+/* Skip cursor decorations before the first document block; scroller top padding clears the floating name dock at scrollTop 0. */
 .pm-port .writing-editor .milkdown>.ProseMirror>:nth-child(1 of :not(.ProseMirror-widget,.prosemirror-virtual-cursor)){margin-top:0}
-.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:14px 36px 108px;font:15px/1.85 var(--editor-font-mono);tab-size:4;white-space:pre-wrap;overflow-x:auto}
+.pm-port .markdown-source{display:block;resize:none;width:100%;height:100%;border:0;background:transparent;outline:none;padding:56px 36px 108px;font:15px/1.85 var(--editor-font-mono);tab-size:4;white-space:pre-wrap;overflow-x:auto}
 .pm-port .markdown-source[wrap="off"]{white-space:pre;overflow-x:auto}
 .pm-port .milkdown .ProseMirror .tableWrapper{overflow:visible}
-@media(max-width:760px){.pm-scroller,.pm-port .markdown-source{padding-left:22px;padding-right:22px}}
-@media print{.pm-scroller{overflow:visible;height:auto;padding-bottom:0}}
+@media(max-width:760px){.pm-scroller,.pm-port .markdown-source{padding-top:68px;padding-left:22px;padding-right:22px}.pm-scroller{scroll-padding-top:68px}}
+@media print{.pm-scroller{overflow:visible;height:auto;padding-top:14px;padding-bottom:0}}
 </style>

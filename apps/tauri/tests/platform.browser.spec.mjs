@@ -85,9 +85,11 @@ for(const [width,height] of [[1280,820],[1440,900],[560,720],[360,640]]){
    expect(newTab.x-(lastTab.x+lastTab.width)).toBeLessThanOrEqual(16)
    expect(tabbarBox.x+tabbarBox.width-(readingBox.x+readingBox.width)).toBeLessThanOrEqual(20)
   }
-  const dock=await page.locator('.name-dock').boundingBox(),panel=await page.locator('.editor-panel').boundingBox()
-  expect(dock.y+dock.height).toBeLessThanOrEqual(panel.y)
-  expect(panel.y).toBeLessThan(width>760?108:130)
+  const dock=await page.locator('.name-dock').boundingBox(),panel=await page.locator('.editor-panel').boundingBox(),tabsBox=await page.locator('.tabbar').boundingBox(),heading=await page.locator('.ProseMirror:visible h1').boundingBox()
+  expect(Math.abs(panel.y-(tabsBox.y+tabsBox.height))).toBeLessThanOrEqual(1)
+  expect(dock.x).toBeGreaterThanOrEqual(panel.x);expect(dock.y).toBeGreaterThan(panel.y)
+  expect(dock.y+dock.height).toBeLessThanOrEqual(heading.y)
+  expect(panel.y).toBeLessThan(width>760?64:76)
   if(width>760){
    const sidebar=await page.locator('.sidebar').boundingBox()
    expect(Math.round(sidebar.width)).toBe(246)

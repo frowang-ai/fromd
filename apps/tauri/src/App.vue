@@ -111,20 +111,22 @@
           <button :disabled="!findState.count || state.busy" @click="replaceOne">替换</button><button :disabled="!findState.count || findState.limited || state.busy" @click="replaceAll">全部替换</button>
           <button aria-label="关闭查找替换" @click="closeFind">×</button>
         </div>
-        <div v-if="current" class="name-dock" :inert="editingLocked">
-          <span aria-hidden="true">♧</span>
-          <input v-if="!current.path" :key="current.id" :data-doc-id="current.id" :value="nameDraft" aria-label="当前页面名称" placeholder="未命名笔记"
-            @focus="nameFocus" @input="nameInput" @compositionstart="nameStart" @compositionend="nameEnd" @blur="finishName" @keydown.enter="nameEnter" />
-          <span v-else class="file-name" :title="current.path">{{ current.title }}</span>
-          <span class="save-state" role="status" aria-label="保存状态" :title="state.fileSyncErrors?.[current.id]">{{ saveStatus }}</span>
-          <span v-if="largeSource" class="writing-count" role="status">长文源码模式</span>
-          <span v-else-if="!state.pageError && readingPreferences.showWordCount" class="writing-count" role="status" aria-label="字数统计" title="汉字、假名和韩文逐字，英文和数字按词；含代码和公式源码，不含文首元数据。字符数不含空白。">{{ readingPreferences.wordCountFormat === 'chars' ? readingAnalysis.characterCount + ' 字符' : readingPreferences.wordCountFormat === 'words' ? readingAnalysis.wordCount + ' 字词' : readingAnalysis.wordCount + ' 字词 · ' + readingAnalysis.characterCount + ' 字符' }}</span>
-        </div>
-        <div class="editor-panel" :class="{ empty: !current, 'open-drop-target': openHover === 'panel' }">
-          <ProseMirrorPort :asset-source="current?.path ? { id: current.id, path: current.path } : null" :link-modifier="platform.linkModifier" :math-done-shortcut="platform.os === 'macos' ? '⌘Enter' : 'Ctrl+Enter'" :default-edit-mode="readingPreferences.defaultEditMode" :auto-pair-brackets="readingPreferences.autoPairBrackets" :auto-pair-markdown="readingPreferences.autoPairMarkdown" :auto-pair-math="readingPreferences.autoPairMath" :end-blank-click="readingPreferences.endBlankClick" :spellcheck="readingPreferences.spellcheck" :source-word-wrap="readingPreferences.sourceWordWrap" :allow-remote-images="readingPreferences.allowRemoteImages" ref="editor" v-show="current && !state.pageError" @insert-image="executeCommand('insertImage')" @resource-paste="pasteResource($event)" @resource-files="insertResource($event)" @change="coordinator.changed($event)" @view-change="scheduleView" @navigation-hint="state.error=$event" />
-          <div v-if="state.pageError" class="loading-state" role="alert">{{ state.pageError }} <button @click="selectPage(current.id)">重试</button></div>
-          <div v-if="state.loaded && !current" class="empty-desktop"><span>所有页面已收起</span><button @click="action(() => coordinator.create())">新建页面</button></div>
-          <div v-if="!state.loaded || state.pageLoading" class="loading-state" role="status">{{ state.loaded ? '正在读取正文…' : '正在恢复页面…' }}</div>
+        <div class="editor-stage">
+          <div v-if="current" class="name-dock" :inert="editingLocked">
+            <span aria-hidden="true">♧</span>
+            <input v-if="!current.path" :key="current.id" :data-doc-id="current.id" :value="nameDraft" aria-label="当前页面名称" placeholder="未命名笔记"
+              @focus="nameFocus" @input="nameInput" @compositionstart="nameStart" @compositionend="nameEnd" @blur="finishName" @keydown.enter="nameEnter" />
+            <span v-else class="file-name" :title="current.path">{{ current.title }}</span>
+            <span class="save-state" role="status" aria-label="保存状态" :title="state.fileSyncErrors?.[current.id]">{{ saveStatus }}</span>
+            <span v-if="largeSource" class="writing-count" role="status">长文源码模式</span>
+            <span v-else-if="!state.pageError && readingPreferences.showWordCount" class="writing-count" role="status" aria-label="字数统计" title="汉字、假名和韩文逐字，英文和数字按词；含代码和公式源码，不含文首元数据。字符数不含空白。">{{ readingPreferences.wordCountFormat === 'chars' ? readingAnalysis.characterCount + ' 字符' : readingPreferences.wordCountFormat === 'words' ? readingAnalysis.wordCount + ' 字词' : readingAnalysis.wordCount + ' 字词 · ' + readingAnalysis.characterCount + ' 字符' }}</span>
+          </div>
+          <div class="editor-panel" :class="{ empty: !current, 'open-drop-target': openHover === 'panel' }">
+            <ProseMirrorPort :asset-source="current?.path ? { id: current.id, path: current.path } : null" :link-modifier="platform.linkModifier" :math-done-shortcut="platform.os === 'macos' ? '⌘Enter' : 'Ctrl+Enter'" :default-edit-mode="readingPreferences.defaultEditMode" :auto-pair-brackets="readingPreferences.autoPairBrackets" :auto-pair-markdown="readingPreferences.autoPairMarkdown" :auto-pair-math="readingPreferences.autoPairMath" :end-blank-click="readingPreferences.endBlankClick" :spellcheck="readingPreferences.spellcheck" :source-word-wrap="readingPreferences.sourceWordWrap" :allow-remote-images="readingPreferences.allowRemoteImages" ref="editor" v-show="current && !state.pageError" @insert-image="executeCommand('insertImage')" @resource-paste="pasteResource($event)" @resource-files="insertResource($event)" @change="coordinator.changed($event)" @view-change="scheduleView" @navigation-hint="state.error=$event" />
+            <div v-if="state.pageError" class="loading-state" role="alert">{{ state.pageError }} <button @click="selectPage(current.id)">重试</button></div>
+            <div v-if="state.loaded && !current" class="empty-desktop"><span>所有页面已收起</span><button @click="action(() => coordinator.create())">新建页面</button></div>
+            <div v-if="!state.loaded || state.pageLoading" class="loading-state" role="status">{{ state.loaded ? '正在读取正文…' : '正在恢复页面…' }}</div>
+          </div>
         </div>
       </main>
     </div>
