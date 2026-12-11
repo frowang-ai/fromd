@@ -90,9 +90,17 @@ export function recoverFragmentedMath(root, document, remark) {
       let end = text.indexOf(closing, start + 2)
       while (end >= 0 && isEscaped(text, end)) end = text.indexOf(closing, end + 2)
       if (end < 0) continue
-      const value = text.slice(start + 2, end)
-      if (!value.trim() || /[\r\n\uFFFC]/.test(value)) continue
-      matches.push({ start, end: end + 2, value, display: match[1] === '[' && !text.slice(0, start).trim() && !text.slice(end + 2).trim() && isPlainMathContainer(container) })
+      let value = text.slice(start + 2, end)
+      if (!value.trim() || value.includes('\uFFFC')) continue
+      const standalone = match[1] === '[' && !text.slice(0, start).trim() && !text.slice(end + 2).trim()
+      const display = standalone && isPlainMathContainer(container)
+      if (/[\r\n]/.test(value)) {
+        if (!standalone || !['P', 'DIV'].includes(container.nodeName)) continue
+        // A soft wrap or <br> may split the TeX anywhere within a paragraph.
+        // Remove only the line breaks belonging to the opening/closing fences.
+        value = value.replace(/^[ \t]*\r?\n|\r?\n[ \t]*$/g, '')
+      }
+      matches.push({ start, end: end + 2, value, display })
     }
     // Parse dollars over the logical text run, not individual DOM text nodes.
     // remark owns escaping, delimiter-run and code rules. Never cross an atom,
