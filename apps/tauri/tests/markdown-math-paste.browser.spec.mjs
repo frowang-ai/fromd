@@ -130,6 +130,35 @@ function mathNodes(doc) {
 }
 const expectedMath = Object.entries(mathPasteValues).map(([key, value]) => ({ display: key === 'fraction', value }))
 
+const iou = String.raw`\mathrm{IoU}=\frac{|A\cap B|}{|A\cup B|}
+=\frac{\text{交集像素数}}{\text{并集像素数}}`
+
+test('Paseo Markdown copy keeps both lines of a bracketed IoU fraction', async ({ page }) => {
+  const payload = createPaseoMarkdownClipboardContent(`**交并比**\n\n\\[${iou}\\]\n\n后文`)
+  await boot(page)
+  await paste(page, payload.plainText, payload.html)
+  expect(mathNodes((await capture(page)).doc)).toEqual([{ display: true, value: iou }])
+  await expect(body(page).locator('.katex-display')).toHaveCount(1)
+  await expect(body(page)).toContainText('后文')
+})
+
+test('rich selection paste renders a multiline bracketed IoU fraction and retains surrounding HTML', async ({ page }) => {
+  const html = `<p><strong>交并比</strong></p><p>\\[${iou.replace('\n', '<br>')}\\]</p>`
+    + `<table><tr><th>指标</th></tr><tr><td>IoU</td></tr></table><p><code>\\[示例\\]</code></p>`
+  await boot(page)
+  await paste(page, `交并比\n\n\\[${iou}\\]`, html)
+  expect(mathNodes((await capture(page)).doc)).toEqual([{ display: true, value: iou }])
+  await expect(body(page).locator('.katex-display')).toHaveCount(1)
+  await expect(body(page).locator('strong')).toHaveText('交并比')
+  await expect(body(page).locator('td')).toHaveText('IoU')
+  await expect(body(page).locator('p code')).toHaveText('\\[示例\\]')
+  const saved = (await capture(page)).markdown
+  await page.addInitScript(installMockHost, { markdown: saved })
+  await page.reload()
+  await expect(body(page).locator('.katex-display')).toHaveCount(1)
+  expect(mathNodes((await capture(page)).doc)).toEqual([{ display: true, value: iou }])
+})
+
 for (const [name, extra, link] of [
   ['standard', '', null],
   ['autolink', '\n\n资料：https://example.com/paper?q=base#methods', 'https://example.com/paper?q=base#methods'],

@@ -93,15 +93,14 @@ export function normalizeNoteBracketMath(markdown, parseMarkdown) {
     if (!body.trim() || (bracket === '(' && /\r?\n/.test(body))) continue
     const standalone = bracket === '[' && container.paragraph
       && !markdown.slice(container.start, index).trim() && !markdown.slice(end + 2, container.end).trim()
-    const multiline = /\r?\n/.test(body)
-    const block = standalone && (container.topLevelParagraph || multiline)
-    // Only edit delimiters. The body, line endings and container prefixes stay
-    // in the source for remark to interpret; a quote's `> ` is never LaTeX.
-    // A one-line root paragraph can safely gain math fence line breaks. Nested
-    // one-line/mixed content remains inline and gains no block boundaries.
+    // remark needs each $$ fence on its own line, even when the TeX already
+    // spans multiple lines. Keep existing quote/list prefixes on fence lines.
+    const openingLine = /^[ \t]*\r?\n/.test(body)
+    const closingLine = (container.topLevelParagraph ? /\n[ \t]*$/ : /\n[ \t>]*$/).test(body)
+    const block = standalone && (container.topLevelParagraph || (openingLine && closingLine))
     replacements.push(
-      { start: index, end: index + 2, value: block ? (multiline ? '$$' : '$$\n') : '$' },
-      { start: end, end: end + 2, value: block ? (multiline ? '$$' : '\n$$') : '$' },
+      { start: index, end: index + 2, value: block ? (openingLine ? '$$' : '$$\n') : '$' },
+      { start: end, end: end + 2, value: block ? (closingLine ? '$$' : '\n$$') : '$' },
     )
     index = end + 1
   }
